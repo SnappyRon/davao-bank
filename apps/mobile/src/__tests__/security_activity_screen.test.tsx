@@ -112,7 +112,7 @@ describe('SecurityActivityScreen', () => {
     expect(await view.findAllByTestId('bantay-timeline-row')).toHaveLength(2);
     expect(view.getByText('Two-step verification updated ×3')).toBeTruthy();
     const groupRow = view.getByRole('button', {
-      name: /Two-step verification updated ×3, 3 events, Needs action, Expand/,
+      name: /Two-step verification updated ×3, 3 events, Action needed, Expand/,
     });
 
     await fireEvent.press(groupRow);
@@ -121,13 +121,13 @@ describe('SecurityActivityScreen', () => {
 
     await fireEvent.press(
       view.getByRole('button', {
-        name: /New device sign-in, 1 event, Needs action, Expand/,
+        name: /New device sign-in, 1 event, Action needed, Expand/,
       })
     );
     expect(view.getAllByTestId('bantay-timeline-detail')).toHaveLength(1);
     expect(
       view.getByRole('button', {
-        name: /Two-step verification updated ×3, 3 events, Needs action, Expand/,
+        name: /Two-step verification updated ×3, 3 events, Action needed, Expand/,
       })
     ).toBeTruthy();
   });

@@ -34,7 +34,7 @@ export function BantayProtectScreen() {
           color={colors.textSecondary}
           maxFontSizeMultiplier={TEXT_SCALE}
         >
-          {BANTAY_PROTECT_INTRO.en}
+          {BANTAY_PROTECT_INTRO}
         </Text>
 
         {BANTAY_PROTECT_SECTIONS.map((section, index) => (

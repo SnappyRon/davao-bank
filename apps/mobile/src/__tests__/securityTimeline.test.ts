@@ -1,3 +1,4 @@
+import { BANTAY_TEMPLATES } from '../utils/bantayTemplates';
 import {
   ACTIONABLE_EVENT_WINDOW_MS,
   eventSummary,
@@ -64,6 +65,42 @@ describe('security timeline actionability', () => {
     });
     expect(isEventActionable(lock, [lock, laterUnlock], now)).toBe(false);
     expect(isEventActionable(lock, [lock], now)).toBe(true);
+  });
+
+  it('never shows amount bands in collapsed summaries', () => {
+    const payment = event('pay', {
+      kind: 'risky_payment_challenged',
+      facts: { amount_band: '5000_10000', payee_suffix: '1234' },
+      explanation: null,
+      explanation_source: null,
+    });
+    expect(eventSummary(payment)).toBe(
+      'A payment to •• 1234 needed extra confirmation. No money was sent until you confirmed it.'
+    );
+    expect(eventSummary(payment)).not.toMatch(/₱|under|about|over/);
+  });
+
+  it('never puts amount bands in any generated Bantay template', () => {
+    const facts = {
+      amount_band: 'over_10000',
+      amount_centavos: 2500000,
+      payee_suffix: '1234',
+    };
+    for (const template of Object.values(BANTAY_TEMPLATES)) {
+      const copy = template(facts);
+      expect(copy).not.toMatch(/₱|under|about|over|1,000|5,000|10,000/);
+    }
+  });
+
+  it('strips stored amount bands from expanded explanations too', () => {
+    const payment = event('stored', {
+      kind: 'risky_payment_challenged',
+      explanation: 'A payment of about ₱5,000–₱10,000 to •• 1234 needed one more check.',
+      explanation_source: 'ai',
+    });
+    const [group] = groupSecurityEvents([payment]);
+    expect(group.explanation).toBe('A payment to •• 1234 needed one more check.');
+    expect(group.explanation).not.toMatch(/₱|under|about|over/);
   });
 
   it('groups actionable same-kind events in the attention section', () => {

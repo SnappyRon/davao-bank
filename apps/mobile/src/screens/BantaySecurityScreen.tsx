@@ -140,8 +140,10 @@ export function BantaySecurityScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [unlockActionLoading, setUnlockActionLoading] = useState(false);
+  const [markingAllReviewed, setMarkingAllReviewed] = useState(false);
 
   const loadSeqRef = useRef(0);
+  const markingAllReviewedRef = useRef(false);
   // Requested ids live for this screen session: a re-render or a fresh timeline
   // fetch must never re-request an event we already asked Bantay AI about.
   const requestedExplanationsRef = useRef<Set<string>>(new Set());
@@ -351,8 +353,13 @@ export function BantaySecurityScreen() {
     });
   };
 
-  /** Uses the existing per-event `confirmed_me` path — no new backend call. */
+  /**
+   * Uses the existing per-event `confirmed_me` path — no new backend call.
+   * One busy state, sequential calls, one reload and one aggregate toast;
+   * individual results never toast or reload the screen.
+   */
   const handleMarkAllReviewed = () => {
+    if (markingAllReviewedRef.current) return;
     const eventIds = attentionGroups
       .map((group) => group.openEvent?.id)
       .filter((id): id is string => Boolean(id));
@@ -365,8 +372,31 @@ export function BantaySecurityScreen() {
       confirmLabel: 'Mark as reviewed',
       cancelLabel: 'Cancel',
       onConfirm: async () => {
-        for (const eventId of eventIds) {
-          await handleMarkEvent(eventId, 'confirmed_me');
+        if (markingAllReviewedRef.current) return;
+        markingAllReviewedRef.current = true;
+        setMarkingAllReviewed(true);
+        let succeeded = 0;
+        let failed = 0;
+        try {
+          for (const eventId of eventIds) {
+            try {
+              const { error } = await markEventRpc(eventId, 'confirmed_me');
+              if (error) failed += 1;
+              else succeeded += 1;
+            } catch {
+              failed += 1;
+            }
+          }
+          setExpandedGroupId(null);
+          await load();
+          toast.show(
+            failed > 0
+              ? `Marked ${succeeded} as reviewed. ${failed} could not be marked.`
+              : `Marked ${succeeded} as reviewed.`
+          );
+        } finally {
+          markingAllReviewedRef.current = false;
+          setMarkingAllReviewed(false);
         }
       },
     });
@@ -821,13 +851,25 @@ export function BantaySecurityScreen() {
                     <GroupedList>{renderTimelineRows(attentionPreview)}</GroupedList>
                     {attentionGroups.length > 0 ? (
                       <Pressable
+                        testID="mark-all-reviewed"
                         onPress={handleMarkAllReviewed}
+                        disabled={markingAllReviewed}
                         accessibilityRole="button"
-                        accessibilityLabel="Mark all as reviewed"
+                        accessibilityState={{
+                          disabled: markingAllReviewed,
+                          busy: markingAllReviewed,
+                        }}
+                        accessibilityLabel={
+                          markingAllReviewed
+                            ? 'Marking as reviewed'
+                            : 'Mark all as reviewed'
+                        }
                         style={styles.reviewAllButton}
                       >
                         <Text variant="caption" color={colors.primary}>
-                          Mark all as reviewed
+                          {markingAllReviewed
+                            ? 'Marking as reviewed…'
+                            : 'Mark all as reviewed'}
                         </Text>
                       </Pressable>
                     ) : null}

@@ -1,5 +1,5 @@
 import type { SecurityEvent } from '../hooks/usePhase8Contracts';
-import { bantayEventTitle, bantayTemplate } from './bantayTemplates';
+import { bantayEventTitle, bantayTemplate, stripAmountBands } from './bantayTemplates';
 
 export const TIMELINE_PREVIEW_ROWS = 5;
 export const TIMELINE_PAGE_SIZE = 20;
@@ -89,9 +89,12 @@ export function isEventActionable(
   return true;
 }
 
-/** Short, kind-based one-line summary: never the stored long AI explanation. */
+/**
+ * Short, kind-based one-line summary: never the stored long AI explanation,
+ * and never an amount band or detection threshold.
+ */
 export function eventSummary(event: SecurityEvent): string {
-  return bantayTemplate(event.kind, event.facts);
+  return stripAmountBands(bantayTemplate(event.kind, event.facts));
 }
 
 /**
@@ -120,8 +123,9 @@ export function groupSecurityEvents(events: SecurityEvent[]): SecurityTimelineGr
     }
 
     const baseTitle = bantayEventTitle(event.kind);
-    const explanation =
-      event.explanation || bantayTemplate(event.kind, event.facts) || '';
+    const explanation = stripAmountBands(
+      event.explanation || bantayTemplate(event.kind, event.facts) || ''
+    );
     groups.push({
       id: event.id,
       kind: event.kind,

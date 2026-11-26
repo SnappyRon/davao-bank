@@ -8,6 +8,7 @@ import {
   BANTAY_PROTECT_INTRO,
   BANTAY_PROTECT_SECTIONS,
   BANK_INCIDENT_INBOX,
+  BANK_INCIDENT_HOME_BANNER,
   BANK_INCIDENT_NOTICE,
   BANK_INCIDENT_KADA,
   BANK_INCIDENT_MONEY_GATE,
@@ -78,7 +79,7 @@ describe('Stage 8X Bantay trust screen', () => {
     const view = await render(<BantayProtectScreen />);
 
     expect(BANTAY_PROTECT_SECTIONS).toHaveLength(6);
-    expect(view.getByText(BANTAY_PROTECT_INTRO.en)).toBeTruthy();
+    expect(view.getByText(BANTAY_PROTECT_INTRO)).toBeTruthy();
     for (const section of BANTAY_PROTECT_SECTIONS) {
       expect(view.getByText(section.heading)).toBeTruthy();
       expect(view.getByText(section.body)).toBeTruthy();
@@ -90,7 +91,7 @@ describe('Stage 8X Bantay trust screen', () => {
 
   it('uses no guarantees, detection detail or invented timing', () => {
     const allCopy = [
-      BANTAY_PROTECT_INTRO.en,
+      BANTAY_PROTECT_INTRO,
       BANTAY_PROTECT_FOOTER,
       ...BANTAY_PROTECT_SECTIONS.flatMap((section) => [section.heading, section.body]),
     ]
@@ -142,30 +143,43 @@ describe('Stage 8X bank-wide incident UI', () => {
     );
 
     expect(view.getByTestId('bank-incident-money-gate')).toBeTruthy();
-    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.title.en)).toBeTruthy();
-    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.body.en)).toBeTruthy();
-    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.link.en)).toBeTruthy();
+    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.title)).toBeTruthy();
+    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.body)).toBeTruthy();
+    expect(view.getByText(BANK_INCIDENT_MONEY_GATE.link)).toBeTruthy();
     expect(view.queryByText('Confirm it’s me')).toBeNull();
     expect(view.queryByText('Open Bantay')).toBeNull();
   });
 
   it('keeps the mandatory anti-scam sentence once per incident message', () => {
     const messages = [
-      BANK_INCIDENT_KADA.bubble.en,
-      BANK_INCIDENT_MONEY_GATE.body.en,
-      BANK_INCIDENT_INBOX.start.message.en,
+      BANK_INCIDENT_KADA.bubble,
+      BANK_INCIDENT_MONEY_GATE.body,
+      BANK_INCIDENT_INBOX.start.message,
     ];
     for (const message of messages) {
       expect(countPhrase(message, 'Davao Bank will never ask you to move money.')).toBe(
         1
       );
     }
-    expect(
-      countPhrase(BANK_INCIDENT_NOTICE.fil, 'Hindi kami hihingi ng paglipat ng pera.')
-    ).toBe(1);
-    expect(
-      countPhrase(BANK_INCIDENT_NOTICE.ceb, 'Dili kami mangayo og pagbalhin og kwarta.')
-    ).toBe(1);
+    expect(typeof BANK_INCIDENT_NOTICE).toBe('string');
+  });
+
+  it('keeps app UI incident copy English-only', () => {
+    expect(typeof BANK_INCIDENT_NOTICE).toBe('string');
+    expect(typeof BANTAY_PROTECT_INTRO).toBe('string');
+    const groups = [
+      BANK_INCIDENT_HOME_BANNER,
+      BANK_INCIDENT_KADA,
+      BANK_INCIDENT_MONEY_GATE,
+      BANK_INCIDENT_INBOX.start,
+      BANK_INCIDENT_INBOX.end,
+    ];
+    for (const group of groups) {
+      expect(Object.keys(group).some((key) => ['en', 'fil', 'ceb'].includes(key))).toBe(
+        false
+      );
+      for (const value of Object.values(group)) expect(typeof value).toBe('string');
+    }
   });
 
   it('maps BANK_PAUSED to the canonical incident notice', () => {
