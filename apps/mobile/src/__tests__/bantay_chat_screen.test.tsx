@@ -3,6 +3,11 @@ import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { size, spacing } from '@davao-bank/shared';
 
+let mockHideBalance = false;
+jest.mock('../context/SettingsContext', () => ({
+  useSettings: () => ({ hideBalance: mockHideBalance }),
+}));
+
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 jest.mock('@react-navigation/native', () => ({
@@ -67,6 +72,35 @@ const okResult = (overrides: Record<string, unknown> = {}, steps: string[] = [])
   steps,
 });
 
+const ACCOUNT_CARDS = [
+  {
+    type: 'balance',
+    accounts: [{ label: 'Savings •• 5769', balance_centavos: 987654 }],
+  },
+  {
+    type: 'recent_activity',
+    items: [
+      {
+        title: 'Transfer to •• 1234',
+        masked_counterparty: '•• 1234',
+        amount_centavos: 250000,
+        direction: 'debit',
+        occurred_at: '2026-11-25T10:30:00Z',
+      },
+    ],
+  },
+  {
+    type: 'monthly_spending',
+    month: 'November 2026',
+    categories: [{ name: 'Bills', amount_centavos: 123400 }],
+  },
+  {
+    type: 'daily_limit',
+    limit_centavos: 500000,
+    remaining_centavos: 275000,
+  },
+];
+
 function sendButton() {
   return screen.getByRole('button', { name: 'Send message' });
 }
@@ -74,6 +108,7 @@ function sendButton() {
 describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHideBalance = false;
     mockNetworkListener = null;
     mockSendStreaming.mockResolvedValue(okResult());
     mockClear.mockResolvedValue(true);
@@ -331,6 +366,92 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     );
     expect(screen.getAllByLabelText('You said: Safety tips')).toHaveLength(1);
     expect(screen.queryByText("Couldn't send. Try again.")).toBeNull();
+  });
+
+  it('renders server cards under the reply with exact values', async () => {
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({ reply: 'Here is what I found.', actions: [], cards: ACCOUNT_CARDS })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
+
+    expect(await screen.findByTestId('bantay-chat-cards')).toBeTruthy();
+    expect(screen.getByText('Savings •• 5769')).toBeTruthy();
+    expect(screen.getByText('₱9,876.54')).toBeTruthy();
+    expect(screen.getByText('Transfer to •• 1234')).toBeTruthy();
+    expect(screen.getByText('−₱2,500.00')).toBeTruthy();
+    expect(screen.getByText('Spending in November 2026')).toBeTruthy();
+    expect(screen.getByText('Bills')).toBeTruthy();
+    expect(screen.getByText('₱1,234.00')).toBeTruthy();
+    expect(screen.getByText('Daily limit')).toBeTruthy();
+    expect(screen.getByText('₱2,750.00')).toBeTruthy();
+    expect(screen.getByText('₱5,000.00')).toBeTruthy();
+  });
+
+  it('masks every card amount when hideBalance is on', async () => {
+    mockHideBalance = true;
+    mockSendStreaming.mockResolvedValueOnce(okResult({ cards: ACCOUNT_CARDS }));
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
+
+    expect(await screen.findByTestId('bantay-chat-cards')).toBeTruthy();
+    expect(screen.queryByText('₱9,876.54')).toBeNull();
+    expect(screen.queryByText('−₱2,500.00')).toBeNull();
+    expect(screen.queryByText('₱2,750.00')).toBeNull();
+    expect(screen.getAllByLabelText('Amount hidden').length).toBeGreaterThan(0);
+  });
+
+  it('ignores unknown card types and still renders the known cards', async () => {
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({
+        cards: [{ type: 'mystery_card', secret: 'never shown' }, ACCOUNT_CARDS[0]],
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
+
+    expect(await screen.findByTestId('bantay-chat-cards')).toBeTruthy();
+    expect(screen.getByText('Savings •• 5769')).toBeTruthy();
+    expect(screen.queryByText('never shown')).toBeNull();
+    expect(screen.queryByText('mystery_card')).toBeNull();
+  });
+
+  it('maps account lookup step ids to their exact captions', async () => {
+    let resolveSend!: (value: unknown) => void;
+    mockSendStreaming.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSend = resolve;
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
+    const onStep = mockSendStreaming.mock.calls[0][1] as (step: string) => void;
+
+    await act(async () => {
+      onStep('checking_activity');
+    });
+    expect(screen.getByText('Checking your recent activity…')).toBeTruthy();
+    await act(async () => {
+      onStep('checking_spending');
+    });
+    expect(screen.getByText("Adding up this month's spending…")).toBeTruthy();
+    await act(async () => {
+      onStep('checking_limits');
+    });
+    expect(screen.getByText('Checking your daily limit…')).toBeTruthy();
+    await act(async () => {
+      onStep('checking_balance');
+    });
+    expect(screen.getByText('Getting your balance…')).toBeTruthy();
+
+    await act(async () => {
+      resolveSend(okResult());
+    });
+    expect(await screen.findByLabelText(`Bantay says: ${REPLY}`)).toBeTruthy();
   });
 
   it('maps every action id to one labelled UI destination', () => {

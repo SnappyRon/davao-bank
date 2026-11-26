@@ -1,6 +1,7 @@
 import {
   BANTAY_CHAT_ACTION_IDS,
   BANTAY_CHAT_MAX_MESSAGE_LENGTH,
+  BANTAY_CHAT_STEP_IDS,
   classifyBantayChatError,
   createBantayChatClient,
   normalizeBantayChatMessage,
@@ -244,6 +245,70 @@ describe('Phase 8 · Stage 8Q — Bantay chat SSE progress', () => {
       data: NORMALIZED_ANSWER,
       steps: [],
     });
+  });
+
+  it('accepts the account-lookup step ids and ignores unknown ids', async () => {
+    const raw =
+      sse('step', { step: 'checking_balance' }) +
+      sse('step', { step: 'unknown' }) +
+      sse('step', { step: 'checking_activity' }) +
+      sse('answer', ANSWER);
+    const { transport } = makeStreamTransport(raw);
+    const onStep = jest.fn();
+
+    const result = await createBantayChatClient(transport).sendStreaming(
+      { message: 'Hello' },
+      onStep
+    );
+
+    expect(BANTAY_CHAT_STEP_IDS).toEqual([
+      'reading_alerts',
+      'checking_guide',
+      'writing',
+      'checking_activity',
+      'checking_spending',
+      'checking_limits',
+      'checking_balance',
+    ]);
+    expect(onStep.mock.calls.map(([step]) => step)).toEqual([
+      'checking_balance',
+      'checking_activity',
+    ]);
+    expect(result.steps).toEqual(['checking_balance', 'checking_activity']);
+  });
+
+  it('normalises exact server cards and drops unknown card types', () => {
+    const response = normalizeBantayChatResponse({
+      reply: ANSWER.reply,
+      session_id: 'session-1',
+      cards: [
+        {
+          type: 'balance',
+          accounts: [{ label: 'Savings •• 5769', balance_centavos: 987654 }],
+        },
+        {
+          type: 'daily_limit',
+          limit_centavos: 500000,
+          remaining_centavos: 275000,
+        },
+        { type: 'mystery_card', secret: 'never rendered' },
+      ],
+    });
+
+    expect(response?.cards).toEqual([
+      {
+        type: 'balance',
+        accounts: [{ label: 'Savings •• 5769', balance_centavos: 987654 }],
+      },
+      {
+        type: 'daily_limit',
+        limit_centavos: 500000,
+        remaining_centavos: 275000,
+      },
+    ]);
+    expect(
+      normalizeBantayChatResponse({ reply: 'Hi', session_id: 's' })?.cards
+    ).toBeUndefined();
   });
 
   it('falls back to invoke when the transport has no stream method', async () => {

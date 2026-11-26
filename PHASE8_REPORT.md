@@ -352,3 +352,58 @@ NOT VERIFIED — no push, PR, hosted write, real Gemini call or `.env` read by t
 ```
 
 ```
+
+## Phase 8 · Fix — Bantay chat layout
+
+Commit: `8b6adc0 Phase 8 · Fix — Bantay chat layout` (standalone, before 8Q).
+
+Owner screenshot finding: the composer's text input was squeezed to a tiny sliver on the left with a full-width Send pill overlapping it. The fix gives the input `flex: 1`, caps multiline at four lines (96 pt), and puts a 44 pt icon-only Send control on the right with explicit `accessibilityState.disabled`. The safety line appears once in the footer, quick replies use a horizontal scroller with a visible indicator and symmetric edge padding, and a failed send shows only one inline failure + Retry state with no second fallback bubble. The Expo dev gear is unrelated and was ignored.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       736 passed, 736 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8Q — Bantay chat progress indicator
+
+Commit: `a708bd1 Phase 8 · Stage 8Q — Bantay chat progress indicator`.
+
+The shared client gained `sendStreaming` with incremental SSE parsing, allow-listed step ids only and `Accept: text/event-stream`; old JSON/invoke responses keep working with no steps. The app transport uses authenticated `fetch` with decoded reader chunks. The chat screen shows one activity row under the in-flight user message with a Reanimated Kada pulse (static dot under Reduce Motion), app-owned captions, polite announce-once per distinct step, a `Writing an answer…` fallback, and a hideable `Checked: security alerts · guide` note built only from checks that ran. Unknown step ids are ignored in both client and screen; no prompt text, event data, amounts, account numbers, model name or KB content reaches the app callback.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       742 passed, 742 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8S — Bantay chat account cards (app side)
+
+Commit: `Phase 8 · Stage 8S — Bantay chat account cards` (this commit).
+
+The shared chat contract now types and strictly normalizes server-built `cards` for `balance`, `recent_activity`, `monthly_spending` and `daily_limit`; malformed fields and unknown card types are dropped. The four account-lookup step ids were added to the allow-list and mapped to their exact captions. A new non-interactive `BantayChatCards` component renders cards under the assistant reply using existing Card/AmountText styling, TransactionRow-style activity lines, a spending breakdown and a daily-limit meter. Every amount is masked when `hideBalance` is on; no card adds a money action, link, cap or kill-switch change.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       748 passed, 748 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## NOT VERIFIED — chat follow-ups
+
+- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing and server-built account cards: no hosted call or write was made; tests mock the app client/transport.
+- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: this commit is the app-side card renderer only.
+- NOT VERIFIED — device, VoiceOver, Maestro and Playwright rendering, including the composer screenshot and card accessibility labels.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.

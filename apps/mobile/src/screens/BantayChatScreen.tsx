@@ -17,12 +17,14 @@ import {
   spacing,
   normalizeBantayChatMessage,
   type BantayChatActionId,
+  type BantayChatCard,
   type BantayChatSource,
   type BantayChatStepId,
 } from '@davao-bank/shared';
 import type { RootStackParamList } from '../../App';
 import { MASCOT_BANTAY } from '../assets/illustrations';
 import {
+  BantayChatCards,
   Button,
   Chip,
   FeatureScreen,
@@ -56,6 +58,10 @@ export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
   reading_alerts: 'Checking your recent security alerts…',
   checking_guide: "Looking in Bantay's guide…",
   writing: 'Writing an answer…',
+  checking_activity: 'Checking your recent activity…',
+  checking_spending: "Adding up this month's spending…",
+  checking_limits: 'Checking your daily limit…',
+  checking_balance: 'Getting your balance…',
 };
 
 const CHECKED_STEP_LABELS = {
@@ -109,6 +115,7 @@ interface ChatMessage {
   source?: BantayChatSource;
   actions?: BantayChatActionId[];
   steps?: BantayChatStepId[];
+  cards?: BantayChatCard[];
   checkedHidden?: boolean;
 }
 
@@ -225,6 +232,7 @@ export function BantayChatScreen() {
             source: response.source,
             actions: response.actions,
             steps: result.steps,
+            cards: response.cards,
             status: 'sent',
           },
         ]);
@@ -612,6 +620,7 @@ export function BantayChatScreen() {
                   ) : null}
                 </View>
               </View>
+              <BantayChatCards cards={message.cards ?? []} />
               {message.actions && message.actions.length > 0 ? (
                 <View style={styles.actionRow} testID="bantay-chat-actions">
                   {message.actions.map((action) => (
