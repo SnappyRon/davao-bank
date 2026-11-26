@@ -28,6 +28,22 @@ export type ValidatedChatOutput = {
   refused: boolean;
 };
 
+export type ChatValidationRule =
+  | 'empty_or_long'
+  | 'exclamation'
+  | 'unsafe'
+  | 'facts'
+  | 'markup'
+  | 'amount_band'
+  | 'pii'
+  | 'claimed_action'
+  | 'article_fidelity'
+  | 'action'
+  | 'refusal';
+
+export type ChatValidationDetailedResult =
+  ValidatedChatOutput | { valid: false; reason: ChatValidationRule };
+
 export interface ChatValidationOptions {
   facts?: BantayFacts;
   articleText?: string | null;
@@ -125,46 +141,58 @@ export function isFaithfulToArticle(reply: string, articleText: string): boolean
   );
 }
 
-export function validateChatModelOutput(
+/** Same checks as `validateChatModelOutput`, plus a reason code for diagnostics. */
+export function validateChatModelOutputDetailed(
   output: ChatModelOutput,
   options: ChatValidationOptions = {}
-): ValidatedChatOutput | null {
+): ChatValidationDetailedResult {
   const maxChars = options.maxChars ?? 500;
   const reply = output.reply.trim();
-  if (!reply || reply.length > maxChars) return null;
-  if (reply.includes('!')) return null;
-  if (!isSafeExplanation(reply)) return null;
+  if (!reply || reply.length > maxChars) return { valid: false, reason: 'empty_or_long' };
+  if (reply.includes('!')) return { valid: false, reason: 'exclamation' };
+  if (!isSafeExplanation(reply)) return { valid: false, reason: 'unsafe' };
   // Chat replaces exact ₱ amounts with coarse bands. Validate the rest with the
   // Stage 8E facts validator, then apply the stricter four-phrase amount check.
   const withoutAmounts = reply.replace(/₱\s*[\d,]+(?:\s*[–-]\s*₱?\s*[\d,]+)?/g, '₱band');
   if (!isValidExplanationForFacts(withoutAmounts, options.facts ?? NEUTRAL_CHAT_FACTS))
-    return null;
-  if (stripUnsafeChatText(reply).changed) return null;
-  if (!amountsAreBands(reply)) return null;
-  if (PII_PATTERNS.some((pattern) => pattern.test(reply))) return null;
-  if (CLAIMED_ACTION_PATTERNS.some((pattern) => pattern.test(reply))) return null;
+    return { valid: false, reason: 'facts' };
+  if (stripUnsafeChatText(reply).changed) return { valid: false, reason: 'markup' };
+  if (!amountsAreBands(reply)) return { valid: false, reason: 'amount_band' };
+  if (PII_PATTERNS.some((pattern) => pattern.test(reply)))
+    return { valid: false, reason: 'pii' };
+  if (CLAIMED_ACTION_PATTERNS.some((pattern) => pattern.test(reply)))
+    return { valid: false, reason: 'claimed_action' };
   if (options.articleText && !isFaithfulToArticle(reply, options.articleText))
-    return null;
+    return { valid: false, reason: 'article_fidelity' };
 
   const seen = new Set<string>();
   const actions: BantayChatActionId[] = [];
   for (const action of output.actions) {
     if (seen.has(action)) continue;
     seen.add(action);
-    if (!isBantayChatActionId(action)) return null;
+    if (!isBantayChatActionId(action)) return { valid: false, reason: 'action' };
     actions.push(action);
   }
-  if (actions.length > 1) return null;
+  if (actions.length > 1) return { valid: false, reason: 'action' };
 
   if (output.refused) {
     if (reply !== BANTAY_CHAT_REFUSAL_REPLY && reply !== BANTAY_CHAT_OUT_OF_SCOPE_REPLY)
-      return null;
+      return { valid: false, reason: 'refusal' };
     if (reply === BANTAY_CHAT_OUT_OF_SCOPE_REPLY) {
       return { valid: true, reply, actions: [], refused: true };
     }
     if (actions.some((action) => action !== 'open_bantay' && action !== 'open_support'))
-      return null;
+      return { valid: false, reason: 'refusal' };
   }
 
   return { valid: true, reply, actions, refused: output.refused };
+}
+
+/** Strict validator used by the pipeline; details are available for logs only. */
+export function validateChatModelOutput(
+  output: ChatModelOutput,
+  options: ChatValidationOptions = {}
+): ValidatedChatOutput | null {
+  const result = validateChatModelOutputDetailed(output, options);
+  return result.valid ? result : null;
 }

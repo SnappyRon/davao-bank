@@ -45,6 +45,7 @@ export {
 export {
   handleBantayChat,
   type BantayChatDeps,
+  type BantayChatDiagnosticCode,
   type BantayChatResult,
   type ChatCallerClient,
   type ChatServiceClient,

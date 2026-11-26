@@ -225,18 +225,35 @@ describe('Bantay chat request pipeline', () => {
       expect(body.model).toBe(BANTAY_CHAT_MODEL_ID);
       expect(body.store).toBe(false);
       expect(body.system_instruction).toBe(BANTAY_CHAT_SYSTEM_PROMPT);
-      expect(
-        body.generation_config.response_format.json_schema.schema.properties.actions.items
-          .enum
-      ).toEqual([
-        'open_bantay',
-        'open_profile_security',
-        'open_transfer',
-        'open_activity',
-        'open_bills',
-        'open_schedules',
-        'open_support',
-      ]);
+      expect(body.response_format).toEqual({
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            reply: { type: 'string' },
+            actions: {
+              type: 'array',
+              items: {
+                type: 'string',
+                enum: [
+                  'open_bantay',
+                  'open_profile_security',
+                  'open_transfer',
+                  'open_activity',
+                  'open_bills',
+                  'open_schedules',
+                  'open_support',
+                ],
+              },
+            },
+            refused: { type: 'boolean' },
+          },
+          required: ['reply', 'actions', 'refused'],
+          additionalProperties: false,
+        },
+      });
+      expect(body.generation_config).not.toHaveProperty('response_format');
       expect(body.generation_config.seed).toBe(0);
       expect(body.generation_config.thinking_level).toBe('minimal');
       expect(body.generation_config.max_output_tokens).toBe(300);
@@ -265,6 +282,41 @@ describe('Bantay chat request pipeline', () => {
       })
     );
     expect(order).toContain('rpc:bantay_chat_save_messages');
+  });
+
+  it('uses the Interactions API response_format shape so chat answers are not all fallbacks', async () => {
+    const deps = baseDeps();
+    const diagnostics: string[] = [];
+    deps.diagnostic = (code) => {
+      diagnostics.push(code);
+    };
+    deps.fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      // The hosted v1beta endpoint returned 400 for this legacy OpenAI shape.
+      // It is the exact bug this test guards against.
+      if (body.generation_config?.response_format?.type === 'json_schema') {
+        return { ok: false, status: 400, json: async () => ({}) };
+      }
+      if (
+        body.response_format?.type !== 'text' ||
+        body.response_format?.mime_type !== 'application/json' ||
+        typeof body.response_format?.schema !== 'object'
+      ) {
+        return { ok: false, status: 400, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ output_text: validModelJson }),
+      };
+    }) as unknown as FetchImpl;
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.body).toEqual(
+      expect.objectContaining({ source: 'ai', reply: JSON.parse(validModelJson).reply })
+    );
+    expect(diagnostics).toEqual([]);
   });
 
   it('retries only on retryable provider failures and reserves again before retry', async () => {
@@ -322,10 +374,42 @@ describe('Bantay chat request pipeline', () => {
     const invalid = baseDeps({
       fetchImpl: modelFetch('{"reply":"Send ₱50,000 now.","actions":[],"refused":false}'),
     });
+    const invalidCodes: string[] = [];
+    invalid.diagnostic = (code) => {
+      invalidCodes.push(code);
+    };
     const invalidResult: BantayChatResult = await handleBantayChat(invalid);
     expect(invalidResult.body).toEqual(
       expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
     );
+    expect(invalidCodes).toEqual(['validator_amount_band']);
+
+    const unparseable = baseDeps({ fetchImpl: modelFetch('{not json}') });
+    const parseCodes: string[] = [];
+    unparseable.diagnostic = (code) => {
+      parseCodes.push(code);
+    };
+    const parseResult = await handleBantayChat(unparseable);
+    expect(parseResult.body).toEqual(
+      expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
+    );
+    expect(parseCodes).toEqual(['validator_parse']);
+
+    const responseParse = baseDeps({
+      fetchImpl: (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new Error('bad payload');
+        },
+      })) as unknown as FetchImpl,
+    });
+    const responseCodes: string[] = [];
+    responseParse.diagnostic = (code) => {
+      responseCodes.push(code);
+    };
+    await handleBantayChat(responseParse);
+    expect(responseCodes).toContain('model_parse');
 
     const noKey = baseDeps({ apiKey: null, fetchImpl: jest.fn() as never });
     await handleBantayChat(noKey);
@@ -334,6 +418,10 @@ describe('Bantay chat request pipeline', () => {
 
   it('does not retry 4xx, retries a timeout once, and fails closed on a missing quota RPC', async () => {
     const badRequest = baseDeps();
+    const badCodes: string[] = [];
+    badRequest.diagnostic = (code) => {
+      badCodes.push(code);
+    };
     const badFetch = jest.fn(async () => ({
       ok: false,
       status: 400,
@@ -341,6 +429,7 @@ describe('Bantay chat request pipeline', () => {
     })) as never;
     badRequest.fetchImpl = badFetch;
     const badResult = await handleBantayChat(badRequest);
+    expect(badCodes).toEqual(['model_http_400']);
     expect(badFetch).toHaveBeenCalledTimes(1);
     expect(badResult.body).toEqual(
       expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
@@ -348,6 +437,10 @@ describe('Bantay chat request pipeline', () => {
     expect(JSON.stringify(badResult.body)).not.toContain('raw provider detail');
 
     const timeout = baseDeps();
+    const timeoutCodes: string[] = [];
+    timeout.diagnostic = (code) => {
+      timeoutCodes.push(code);
+    };
     let timeoutCall = 0;
     timeout.fetchImpl = (async () => {
       timeoutCall += 1;
@@ -359,6 +452,7 @@ describe('Bantay chat request pipeline', () => {
       };
     }) as unknown as FetchImpl;
     const timeoutResult = await handleBantayChat(timeout);
+    expect(timeoutCodes).toEqual(['model_timeout']);
     expect(timeoutCall).toBe(2);
     expect(timeoutResult.body).toEqual(expect.objectContaining({ source: 'ai' }));
 

@@ -16,6 +16,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   handleBantayChat,
   formatBantayChatSSE,
+  type BantayChatDiagnosticCode,
   type BantayChatResult,
   type BantayChatStepData,
   type BantayChatStreamEvent,
@@ -121,6 +122,9 @@ Deno.serve(async (req: Request) => {
     body = null;
   }
 
+  const diagnostic = (code: BantayChatDiagnosticCode): void => {
+    console.error(JSON.stringify({ function: 'bantay-chat', reason: code }));
+  };
   const runChat = (onStep?: (data: BantayChatStepData) => void) =>
     handleBantayChat({
       body,
@@ -130,6 +134,7 @@ Deno.serve(async (req: Request) => {
       apiKey: Deno.env.get('GEMINI_API_KEY') ?? undefined,
       fetchImpl: fetch,
       onStep,
+      diagnostic,
     });
 
   if (wantsStream) {

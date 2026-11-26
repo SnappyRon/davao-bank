@@ -297,6 +297,58 @@ EXIT=0
 
 NOT VERIFIED — no hosted deployment, real Gemini call, device, Maestro or VoiceOver check. No push, no PR, no hosted writes, no `.env` read.
 
+````
+
+## TOP PRIORITY — Bantay chat AI answers fall back every time
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `ecef076 Phase 8 · Stage 8P — Bantay chat progress steps (function)`.
+
+### Diagnosis
+
+`bantay-explain` and `bantay-chat` use the same URL (`https://generativelanguage.googleapis.com/v1beta/interactions`), model (`gemini-3.5-flash-lite`), `x-goog-api-key` header, 4-second per-attempt timeout, string `system_instruction`, and the same `steps[].content[].text` extraction (with `output_text` alias). The working explain path sends no structured-output field.
+
+The chat path alone nested `generation_config.response_format.json_schema`, an OpenAI-style field with `name` and `strict`. The Interactions API reference defines `response_format` as a top-level request field with `{type:'text', mime_type:'application/json', schema}`. Sending the legacy shape makes the provider return 400 before any candidate text exists; the pipeline then records `fallback` for every `ai`-eligible message. This explains zero `ai` rows while explain, which never sends that field, produced 13 `ai` explanations with the same key and model.
+
+### Fix
+
+- Moved the strict reply schema to the documented top-level `response_format` shape. No extra model id, no second key source, no temperature; seed, thinking level, 300-token cap, validation rules, quota/reserve logic and all safety gates are unchanged.
+- Added a typed `diagnostic` dependency to `handleBantayChat`. It emits only `model_http_<status>`, `model_timeout`, `model_parse`, `validator_parse` or `validator_<rule>`.
+- `supabase/functions/bantay-chat/index.ts` passes a callback that logs only `{"function":"bantay-chat","reason":<code>}` via `console.error`. No key, prompt, payload, response body or user text is logged.
+- Kept the original strict `validateChatModelOutput` API; the new detailed variant returns the exact same accept/reject decision plus a reason for logs only.
+
+### Mocked regression coverage
+
+- A fetch mock rejects with 400 whenever it sees the legacy `generation_config.response_format.json_schema` and accepts only the documented top-level shape. Before the fix this produced a fallback; after the fix the test asserts `source: 'ai'` and no diagnostics.
+- Existing request-body test now asserts the exact `response_format` object and that `generation_config` has no `response_format`.
+- Additional cases assert `model_http_400`, `model_timeout`, `model_parse`, `validator_parse` and `validator_amount_band`.
+
+### Real command output
+
+```text
+> npm run typecheck
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 85 passed, 85 total
+Tests:       743 passed, 743 total
+Snapshots:   0 total
+EXIT=0
+````
+
+### Verification still owed by captain/owner
+
+NOT VERIFIED — no deploy was run. Captain should redeploy `bantay-chat`, inspect real function logs for the reason codes above, and recheck hosted `bantay_chat_messages` sources for `ai` rows. If `model_http_400` remains, the logged status confirms a different request-field rejection; if a `validator_*` code appears, the guard is intentionally unchanged and the model output needs review rather than a guard relaxation.
+
+NOT VERIFIED — no push, PR, hosted write, real Gemini call or `.env` read by this agent.
+
 ```
 
 ```

@@ -47,7 +47,10 @@ import {
   redactChatMessage,
 } from './chatRedact.ts';
 import { extractGeminiText, GEMINI_API_URL } from './gemini.ts';
-import { parseChatModelOutput, validateChatModelOutput } from './chatValidator.ts';
+import {
+  parseChatModelOutput,
+  validateChatModelOutputDetailed,
+} from './chatValidator.ts';
 import type { BantayChatStep, BantayChatStepData } from './chatStream.ts';
 
 export interface ChatRpcResult<T> {
@@ -103,7 +106,12 @@ export interface BantayChatDeps {
   log?: (entry: Record<string, unknown>) => void;
   /** Best-effort progress hook; receiving a frame never changes chat behaviour. */
   onStep?: (data: BantayChatStepData) => void | Promise<void>;
+  /** Reason code only — never a key, prompt, payload or user text. */
+  diagnostic?: (code: BantayChatDiagnosticCode) => void;
 }
+
+export type BantayChatDiagnosticCode =
+  `model_http_${number}` | 'model_timeout' | 'model_parse' | `validator_${string}`;
 
 export interface BantayChatResponseBody {
   reply: string;
@@ -221,25 +229,24 @@ async function requestProvider(
       seed: BANTAY_CHAT_SEED,
       thinking_level: BANTAY_CHAT_THINKING_LEVEL,
       max_output_tokens: BANTAY_CHAT_MAX_OUTPUT_TOKENS,
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'bantay_chat_reply',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              reply: { type: 'string' },
-              actions: {
-                type: 'array',
-                items: { type: 'string', enum: [...BANTAY_CHAT_ACTION_IDS] },
-              },
-              refused: { type: 'boolean' },
-            },
-            required: ['reply', 'actions', 'refused'],
-            additionalProperties: false,
+    },
+    // Interactions API structured output: type:'text', mime_type and `schema`.
+    // `json_schema`/`strict` is the OpenAI shape and makes Gemini return 400.
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          reply: { type: 'string' },
+          actions: {
+            type: 'array',
+            items: { type: 'string', enum: [...BANTAY_CHAT_ACTION_IDS] },
           },
+          refused: { type: 'boolean' },
         },
+        required: ['reply', 'actions', 'refused'],
+        additionalProperties: false,
       },
     },
     input: payload,
@@ -262,6 +269,7 @@ async function requestProvider(
     }
     if (now() >= deadline) break;
     attempts += 1;
+    let phase: 'fetch' | 'parse' = 'fetch';
     try {
       const response = await doFetch(GEMINI_API_URL, {
         method: 'POST',
@@ -273,6 +281,7 @@ async function requestProvider(
         signal: AbortSignal.timeout(BANTAY_CHAT_TIMEOUT_MS),
       });
       if (!response.ok) {
+        deps.diagnostic?.(`model_http_${response.status}`);
         retryable = retryableStatus(response.status);
         retryStatus = response.status;
         if (retryable && attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
@@ -286,9 +295,12 @@ async function requestProvider(
         }
         return { text: null, attempts, blocked: false, retryable, retryStatus };
       }
+      phase = 'parse';
       const text = extractGeminiText(await response.json());
+      if (!text) deps.diagnostic?.('model_parse');
       return { text, attempts, blocked: false, retryable: false };
     } catch {
+      deps.diagnostic?.(phase === 'parse' ? 'model_parse' : 'model_timeout');
       retryable = true;
       if (attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
         await sleep(
@@ -547,12 +559,16 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   }
 
   const parsed = provider.text ? parseChatModelOutput(provider.text) : null;
+  if (provider.text && !parsed) deps.diagnostic?.('validator_parse');
   const validated = parsed
-    ? validateChatModelOutput(parsed, {
+    ? validateChatModelOutputDetailed(parsed, {
         facts: masked.events[0]?.facts ?? NEUTRAL_CHAT_FACTS,
       })
     : null;
-  if (!validated) {
+  if (validated && !validated.valid) {
+    deps.diagnostic?.(`validator_${validated.reason}`);
+  }
+  if (!validated || !validated.valid) {
     return finish(
       BANTAY_CHAT_FALLBACK_REPLY,
       [],
