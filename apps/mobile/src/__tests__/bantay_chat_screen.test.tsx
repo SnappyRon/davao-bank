@@ -350,7 +350,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(screen.queryByTestId('bantay-chat-activity')).toBeNull();
   });
 
-  it('keeps optional detail behind a 44 pt Show more control', async () => {
+  it('keeps optional detail behind a 44 pt Show more control inside the bubble', async () => {
     const detail =
       '• Approve in the money flow.\n• If you don’t recognise it, lock your account.';
     mockSendStreaming.mockResolvedValueOnce(
@@ -368,26 +368,54 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     );
 
     expect(await screen.findByLabelText(/Show more, collapsed/)).toBeTruthy();
-    expect(screen.getByTestId('bantay-chat-actions').parent?.props.testID).toBe(
-      'bantay-chat-answer'
-    );
     expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
     const toggle = screen.getByTestId('bantay-chat-show-more');
+    expect(toggle.parent?.props.testID).toBe('bantay-chat-answer');
     expect(toggle.props.accessibilityLabel).toBe(CHAT_SHOW_MORE_LABEL);
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
     expect(StyleSheet.flatten(toggle.props.style)).toMatchObject({
       minHeight: size.touch,
     });
 
+    const bubble = screen.getByTestId('bantay-chat-answer');
+    const children = React.Children.toArray(bubble.props.children) as React.ReactElement<{
+      testID?: string;
+    }>[];
+    const childTestIds = children
+      .map((child) => child.props?.testID ?? null)
+      .filter(Boolean);
+    expect(childTestIds).toEqual(['bantay-chat-show-more', 'bantay-chat-actions']);
+    expect(screen.getByTestId('bantay-chat-actions').parent?.props.testID).toBe(
+      'bantay-chat-answer'
+    );
+
     await fireEvent.press(toggle);
+    const detailBlock = screen.getByTestId('bantay-chat-detail');
+    expect(detailBlock.parent?.props.testID).toBe('bantay-chat-answer');
+    const expandedIds = (
+      React.Children.toArray(bubble.props.children) as React.ReactElement<{
+        testID?: string;
+      }>[]
+    )
+      .map((child) => child.props?.testID ?? null)
+      .filter(Boolean);
+    expect(expandedIds).toEqual([
+      'bantay-chat-show-more',
+      'bantay-chat-detail',
+      'bantay-chat-actions',
+    ]);
     expect(screen.getByText('• Approve in the money flow.')).toBeTruthy();
     expect(
       screen.getByText('• If you don’t recognise it, lock your account.')
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: CHAT_SHOW_LESS_LABEL })).toBeTruthy();
-    expect(screen.getByTestId('bantay-chat-answer').props.accessibilityLabel).toContain(
-      'Show less, expanded'
-    );
+    expect(toggle.props.accessibilityState).toMatchObject({ expanded: true });
+    expect(bubble.props.accessibilityLabel).toContain('Show less, expanded');
+
+    await fireEvent.press(toggle);
+    expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
+    expect(screen.getByRole('button', { name: CHAT_SHOW_MORE_LABEL })).toBeTruthy();
+    expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
   });
 
   it('uses exactly one source tag with card priority and puts it below the card', async () => {
@@ -829,7 +857,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     ).toContain('Today at ');
   });
 
-  it('caps the visible lead at 25 words and hides extra sentences behind Show more', async () => {
+  it('caps the lead at 25 words and never shows Show more without detail', async () => {
     const longReply =
       'Bantay asks for extra confirmation when a payment looks unusual, for example a new payee, a larger amount than usual, several quick payments, a new device, or a late hour. No money is sent until you confirm.';
     const { lead, rest } = splitBantayChatLead(longReply);
@@ -842,11 +870,24 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
     expect(await screen.findByTestId('bantay-chat-answer')).toBeTruthy();
-    expect(screen.queryByText('No money is sent until you confirm.')).toBeNull();
+    expect(screen.getByText(lead)).toBeTruthy();
+    expect(screen.getByText(/No money is sent until you confirm\./)).toBeTruthy();
+    expect(screen.queryByTestId('bantay-chat-show-more')).toBeNull();
+    expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
+  });
 
-    await fireEvent.press(screen.getByRole('button', { name: CHAT_SHOW_MORE_LABEL }));
-    expect(await screen.findByText('• No money is sent until you confirm.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: CHAT_SHOW_LESS_LABEL })).toBeTruthy();
+  it('does not render Show more for empty or whitespace-only detail', async () => {
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({ detail: '   \n\n  ', actions: [] })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
+    );
+    expect(await screen.findByTestId('bantay-chat-answer')).toBeTruthy();
+    expect(screen.queryByTestId('bantay-chat-show-more')).toBeNull();
+    expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
   });
 
   it('answers a typed daily-limit question without a client guard or cards', async () => {
