@@ -16,11 +16,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-const mockSend = jest.fn();
+const mockSendStreaming = jest.fn();
 const mockClear = jest.fn();
 jest.mock('../lib/bantayChatClient', () => ({
   bantayChatClient: {
-    send: (...args: unknown[]) => mockSend(...args),
+    sendStreaming: (...args: unknown[]) => mockSendStreaming(...args),
     clear: (...args: unknown[]) => mockClear(...args),
   },
 }));
@@ -46,8 +46,10 @@ import {
   CHAT_MINUTE_LIMIT_COPY,
   CHAT_OFFLINE_COPY,
   CHAT_QUICK_REPLIES,
+  CHAT_HIDE_CHECKED_LABEL,
   CHAT_SOURCE_CAPTION,
-  CHAT_TYPING_LABEL,
+  CHAT_STEP_LABELS,
+  formatCheckedNote,
 } from '../screens/BantayChatScreen';
 
 const REPLY = 'Open Bantay to review your security.';
@@ -59,6 +61,11 @@ const okResponse = (overrides: Record<string, unknown> = {}) => ({
   quota_remaining: 29,
   ...overrides,
 });
+const okResult = (overrides: Record<string, unknown> = {}, steps: string[] = []) => ({
+  ok: true,
+  data: okResponse(overrides),
+  steps,
+});
 
 function sendButton() {
   return screen.getByRole('button', { name: 'Send message' });
@@ -68,7 +75,7 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockNetworkListener = null;
-    mockSend.mockResolvedValue({ ok: true, data: okResponse() });
+    mockSendStreaming.mockResolvedValue(okResult());
     mockClear.mockResolvedValue(true);
   });
 
@@ -115,9 +122,12 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     });
   });
 
-  it('sends quick replies verbatim and shows the typing label while waiting', async () => {
+  it('updates one activity caption per streamed step, announces once and collapses to a hideable note', async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
     let resolveSend!: (value: unknown) => void;
-    mockSend.mockReturnValue(
+    mockSendStreaming.mockReturnValue(
       new Promise((resolve) => {
         resolveSend = resolve;
       })
@@ -126,29 +136,67 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Is my account locked?' }));
 
-    expect(mockSend).toHaveBeenCalledWith({
+    const call = mockSendStreaming.mock.calls[0];
+    expect(call[0]).toEqual({
       message: 'Is my account locked?',
       session_id: undefined,
     });
     expect(screen.getByText('Sending…')).toBeTruthy();
-    expect(screen.getByLabelText(CHAT_TYPING_LABEL)).toBeTruthy();
+    expect(screen.getByTestId('bantay-chat-activity')).toBeTruthy();
+    expect(screen.getByText(CHAT_STEP_LABELS.writing)).toBeTruthy();
     expect(sendButton().props.accessibilityState).toEqual({ disabled: true });
 
+    const onStep = call[1] as (step: string) => void;
     await act(async () => {
-      resolveSend({ ok: true, data: okResponse() });
+      onStep('reading_alerts');
+      onStep('reading_alerts');
+      onStep('checking_guide');
+      onStep('not_an_allowed_step');
+    });
+    expect(screen.getByText(CHAT_STEP_LABELS.checking_guide)).toBeTruthy();
+    expect(screen.queryByText(CHAT_STEP_LABELS.reading_alerts)).toBeNull();
+    expect(screen.queryByText('not_an_allowed_step')).toBeNull();
+    expect(
+      announce.mock.calls.filter(
+        ([message]) => message === CHAT_STEP_LABELS.reading_alerts
+      )
+    ).toHaveLength(1);
+
+    await act(async () => {
+      resolveSend(okResult({}, ['reading_alerts', 'checking_guide', 'writing']));
     });
     expect(await screen.findByLabelText(`Bantay says: ${REPLY}`)).toBeTruthy();
-    expect(screen.queryByLabelText(CHAT_TYPING_LABEL)).toBeNull();
+    expect(screen.queryByTestId('bantay-chat-activity')).toBeNull();
+    expect(screen.getByText('Checked: security alerts · guide')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: CHAT_HIDE_CHECKED_LABEL }));
+    expect(screen.queryByTestId('bantay-chat-checked')).toBeNull();
+    announce.mockRestore();
+  });
+
+  it('falls back to the writing caption when the response has no streamed steps', async () => {
+    let resolveSend!: (value: unknown) => void;
+    mockSendStreaming.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSend = resolve;
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
+    expect(screen.getByText(CHAT_STEP_LABELS.writing)).toBeTruthy();
+    expect(mockSendStreaming.mock.calls[0][1]).toEqual(expect.any(Function));
+
+    await act(async () => {
+      resolveSend(okResult());
+    });
+    expect(await screen.findByLabelText(`Bantay says: ${REPLY}`)).toBeTruthy();
+    expect(screen.queryByTestId('bantay-chat-checked')).toBeNull();
   });
 
   it('renders the guide caption only for articles, above actions and in one a11y label', async () => {
-    mockSend.mockResolvedValueOnce({
-      ok: true,
-      data: okResponse({
-        source: 'article',
-        reply: 'Open Bantay and tap Lock my account.',
-      }),
-    });
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({ source: 'article', reply: 'Open Bantay and tap Lock my account.' })
+    );
 
     await render(<BantayChatScreen />);
     await fireEvent.press(
@@ -180,9 +228,9 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
   });
 
   it('shows the offline banner, disables Send, and clears on Try again or reconnect', async () => {
-    mockSend
-      .mockResolvedValueOnce({ ok: false, reason: 'offline' })
-      .mockResolvedValueOnce({ ok: true, data: okResponse() });
+    mockSendStreaming
+      .mockResolvedValueOnce({ ok: false, reason: 'offline', steps: [] })
+      .mockResolvedValueOnce(okResult());
 
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
@@ -195,7 +243,7 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     expect(await screen.findByLabelText(`Bantay says: ${REPLY}`)).toBeTruthy();
     expect(screen.queryByText(CHAT_OFFLINE_COPY)).toBeNull();
 
-    mockSend.mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    mockSendStreaming.mockResolvedValueOnce({ ok: false, reason: 'offline', steps: [] });
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
     expect(await screen.findByText(CHAT_OFFLINE_COPY)).toBeTruthy();
     await act(async () => {
@@ -208,10 +256,9 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     const announce = jest
       .spyOn(AccessibilityInfo, 'announceForAccessibility')
       .mockImplementation(() => undefined);
-    mockSend.mockResolvedValue({
-      ok: true,
-      data: okResponse({ quota_remaining: 0, reply: 'Daily limit reached.' }),
-    });
+    mockSendStreaming.mockResolvedValue(
+      okResult({ quota_remaining: 0, reply: 'Daily limit reached.' })
+    );
 
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: "What's my daily limit?" }));
@@ -230,7 +277,11 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     const announce = jest
       .spyOn(AccessibilityInfo, 'announceForAccessibility')
       .mockImplementation(() => undefined);
-    mockSend.mockResolvedValueOnce({ ok: false, reason: 'rate_limited' });
+    mockSendStreaming.mockResolvedValueOnce({
+      ok: false,
+      reason: 'rate_limited',
+      steps: [],
+    });
 
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
@@ -262,9 +313,9 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
   });
 
   it('shows one failure state per message and retries without a duplicate bubble', async () => {
-    mockSend
-      .mockResolvedValueOnce({ ok: false, reason: 'server' })
-      .mockResolvedValueOnce({ ok: true, data: okResponse() });
+    mockSendStreaming
+      .mockResolvedValueOnce({ ok: false, reason: 'server', steps: [] })
+      .mockResolvedValueOnce(okResult());
 
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
@@ -295,11 +346,18 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     ]);
   });
 
+  it('builds the collapsed note only from source-check steps', () => {
+    expect(formatCheckedNote()).toBeNull();
+    expect(formatCheckedNote(['writing'])).toBeNull();
+    expect(formatCheckedNote(['reading_alerts', 'checking_guide', 'writing'])).toBe(
+      'Checked: security alerts · guide'
+    );
+  });
+
   it('opens the fixed support sheet for open_support without navigating', async () => {
-    mockSend.mockResolvedValueOnce({
-      ok: true,
-      data: okResponse({ actions: ['open_support'], source: 'refusal' }),
-    });
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({ actions: ['open_support'], source: 'refusal' })
+    );
 
     await render(<BantayChatScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));

@@ -1,16 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
-  Image,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MessageCircle, Send, Trash2 } from 'lucide-react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import Reanimated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   colors,
   radius,
@@ -19,6 +18,7 @@ import {
   normalizeBantayChatMessage,
   type BantayChatActionId,
   type BantayChatSource,
+  type BantayChatStepId,
 } from '@davao-bank/shared';
 import type { RootStackParamList } from '../../App';
 import { MASCOT_BANTAY } from '../assets/illustrations';
@@ -49,7 +49,34 @@ export const CHAT_FALLBACK_COPY =
   "I can't answer that right now. You can check Bantay for your security, or try again in a moment.";
 export const CHAT_SEND_FAILURE_COPY = "Couldn't send. Try again.";
 export const CHAT_CLEARED_COPY = 'Chat cleared';
-export const CHAT_TYPING_LABEL = 'Bantay is typing';
+export const CHAT_HIDE_CHECKED_LABEL = 'Hide checked sources';
+
+/** The only place progress ids become human words (captain contract §8Q). */
+export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
+  reading_alerts: 'Checking your recent security alerts…',
+  checking_guide: "Looking in Bantay's guide…",
+  writing: 'Writing an answer…',
+};
+
+const CHECKED_STEP_LABELS = {
+  reading_alerts: 'security alerts',
+  checking_guide: 'guide',
+} as const;
+
+/** "Writing" is not a source check, so it never appears in the collapsed note. */
+export function formatCheckedNote(
+  steps: readonly BantayChatStepId[] = []
+): string | null {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  steps.forEach((step) => {
+    if (step in CHECKED_STEP_LABELS && !seen.has(step)) {
+      seen.add(step);
+      labels.push(CHECKED_STEP_LABELS[step as keyof typeof CHECKED_STEP_LABELS]);
+    }
+  });
+  return labels.length ? `Checked: ${labels.join(' · ')}` : null;
+}
 
 export const CHAT_QUICK_REPLIES = [
   'Why was my payment checked?',
@@ -81,6 +108,8 @@ interface ChatMessage {
   status?: ChatMessageStatus;
   source?: BantayChatSource;
   actions?: BantayChatActionId[];
+  steps?: BantayChatStepId[];
+  checkedHidden?: boolean;
 }
 
 function announce(message: string): void {
@@ -102,11 +131,17 @@ export function BantayChatScreen() {
   const [limit, setLimit] = useState<ChatLimit>('none');
   const [clearFailed, setClearFailed] = useState(false);
   const [supportVisible, setSupportVisible] = useState(false);
+  // Progress row belongs to the in-flight user message, not the screen footer.
+  const [activity, setActivity] = useState<{
+    id: string;
+    step: BantayChatStepId;
+  } | null>(null);
 
   const counterRef = useRef(0);
   const sessionIdRef = useRef<string | undefined>(undefined);
   const announcedRef = useRef<string | null>(null);
-  const dotOpacity = useRef(new Animated.Value(0.4)).current;
+  const announcedStepRef = useRef<BantayChatStepId | null>(null);
+  const pulse = useSharedValue(1);
 
   const announceOnce = useCallback((key: string, message: string) => {
     if (announcedRef.current === key) return;
@@ -126,27 +161,14 @@ export function BantayChatScreen() {
   }, []);
 
   useEffect(() => {
-    if (!busy || reduceMotion) {
-      dotOpacity.setValue(0.4);
+    if (!activity || reduceMotion) {
+      pulse.value = 1;
       return;
     }
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(dotOpacity, {
-          toValue: 1,
-          duration: 400,
-          useNativeDriver: true,
-        }),
-        Animated.timing(dotOpacity, {
-          toValue: 0.4,
-          duration: 400,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [busy, dotOpacity, reduceMotion]);
+    pulse.value = withRepeat(withTiming(0.55, { duration: 900 }), -1, true);
+  }, [activity, pulse, reduceMotion]);
+
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
 
   const sendMessage = useCallback(
     async (text: string, retryId?: string, bypass = false) => {
@@ -156,6 +178,10 @@ export function BantayChatScreen() {
 
       const id = retryId ?? `user-${++counterRef.current}`;
       setBusy(true);
+      // Fallback caption when the function does not stream (old JSON response).
+      setActivity({ id, step: 'writing' });
+      announcedStepRef.current = 'writing';
+      announce(CHAT_STEP_LABELS.writing);
       if (!retryId) setDraft('');
       setMessages((previous) =>
         retryId
@@ -168,11 +194,21 @@ export function BantayChatScreen() {
             ]
       );
 
-      const result = await bantayChatClient.send({
-        message,
-        session_id: sessionIdRef.current,
-      });
+      const result = await bantayChatClient.sendStreaming(
+        { message, session_id: sessionIdRef.current },
+        (step) => {
+          // Defence in depth: never render or announce an unrecognised id.
+          if (!(step in CHAT_STEP_LABELS)) return;
+          setActivity((current) => (current?.id === id ? { id, step } : current));
+          // One announcement per distinct step: no repeated or raw payload text.
+          if (announcedStepRef.current !== step) {
+            announcedStepRef.current = step;
+            announce(CHAT_STEP_LABELS[step]);
+          }
+        }
+      );
       setBusy(false);
+      setActivity(null);
 
       if (result.ok) {
         const response = result.data;
@@ -188,6 +224,7 @@ export function BantayChatScreen() {
             text: response.reply,
             source: response.source,
             actions: response.actions,
+            steps: result.steps,
             status: 'sent',
           },
         ]);
@@ -482,6 +519,38 @@ export function BantayChatScreen() {
                     </Pressable>
                   </View>
                 ) : null}
+                {activity?.id === message.id ? (
+                  <View
+                    style={styles.activityRow}
+                    accessible
+                    accessibilityLabel={CHAT_STEP_LABELS[activity.step]}
+                    accessibilityLiveRegion="polite"
+                    testID="bantay-chat-activity"
+                  >
+                    <Reanimated.View style={reduceMotion ? undefined : pulseStyle}>
+                      <Image
+                        source={MASCOT_BANTAY}
+                        style={styles.avatar}
+                        accessible={false}
+                        resizeMode="contain"
+                      />
+                    </Reanimated.View>
+                    {reduceMotion ? (
+                      <View
+                        style={styles.staticDot}
+                        testID="bantay-chat-activity-dot"
+                        accessible={false}
+                      />
+                    ) : null}
+                    <Text
+                      variant="caption"
+                      color={colors.textMuted}
+                      maxFontSizeMultiplier={1.4}
+                    >
+                      {CHAT_STEP_LABELS[activity.step]}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             </View>
           ) : (
@@ -515,6 +584,32 @@ export function BantayChatScreen() {
                       </Text>
                     </View>
                   ) : null}
+                  {!message.checkedHidden && formatCheckedNote(message.steps) ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={CHAT_HIDE_CHECKED_LABEL}
+                      feedbackType="highlight"
+                      onPress={() =>
+                        setMessages((previous) =>
+                          previous.map((item) =>
+                            item.id === message.id
+                              ? { ...item, checkedHidden: true }
+                              : item
+                          )
+                        )
+                      }
+                      style={styles.checkedNote}
+                      testID="bantay-chat-checked"
+                    >
+                      <Text
+                        variant="caption"
+                        color={colors.textMuted}
+                        maxFontSizeMultiplier={1.4}
+                      >
+                        {formatCheckedNote(message.steps)}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
               {message.actions && message.actions.length > 0 ? (
@@ -539,27 +634,6 @@ export function BantayChatScreen() {
             </View>
           )
         )}
-
-        {busy ? (
-          <View
-            style={styles.typingRow}
-            accessible
-            accessibilityLabel={CHAT_TYPING_LABEL}
-            accessibilityLiveRegion="polite"
-          >
-            <Image
-              source={MASCOT_BANTAY}
-              style={styles.avatar}
-              accessible={false}
-              resizeMode="contain"
-            />
-            <View style={styles.dots}>
-              {[0, 1, 2].map((dot) => (
-                <Animated.View key={dot} style={[styles.dot, { opacity: dotOpacity }]} />
-              ))}
-            </View>
-          </View>
-        ) : null}
       </View>
 
       {confirmSheet}
@@ -656,24 +730,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
   },
-  typingRow: {
+  activityRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    minHeight: size.touch,
   },
-  dots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceSubtle,
-  },
-  dot: {
+  staticDot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.textSecondary,
+    borderRadius: radius.pill,
+    backgroundColor: colors.textMuted,
+  },
+  checkedNote: {
+    alignSelf: 'flex-start',
+    paddingVertical: spacing.xs,
   },
   composerStack: {
     gap: spacing.sm,

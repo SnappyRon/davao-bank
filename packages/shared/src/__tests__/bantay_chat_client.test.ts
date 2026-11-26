@@ -8,6 +8,24 @@ import {
   type BantayChatTransport,
 } from '../bantay/chat';
 
+const ANSWER = {
+  reply: 'Open Bantay to review your security.',
+  actions: ['open_bantay'],
+  source: 'ai',
+  session_id: 'session-1',
+  quota_remaining: 29,
+};
+const NORMALIZED_ANSWER = {
+  reply: ANSWER.reply,
+  actions: ['open_bantay'],
+  source: 'ai',
+  session_id: 'session-1',
+  quota_remaining: 29,
+};
+
+const sse = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
 type TransportResult = { data: unknown; error: unknown | null };
 
 function makeTransport(overrides: Partial<BantayChatTransport> = {}) {
@@ -33,6 +51,33 @@ function makeTransport(overrides: Partial<BantayChatTransport> = {}) {
     ): Promise<TransportResult> => ({ data: null, error: null })
   );
   return { invoke, rpc, transport: { invoke, rpc, ...overrides } };
+}
+
+function makeStreamTransport(
+  raw: string,
+  options: { contentType?: string; status?: number } = {}
+) {
+  const base = makeTransport();
+  const stream = jest.fn(
+    async (
+      _name: string,
+      _options: { body: Record<string, unknown>; headers: Record<string, string> }
+    ) => {
+      async function* chunks(): AsyncGenerator<string> {
+        // Deliberately split inside lines to exercise incremental parsing.
+        for (let index = 0; index < raw.length; index += 17) {
+          yield raw.slice(index, index + 17);
+        }
+      }
+      return {
+        ok: true,
+        status: options.status,
+        contentType: options.contentType ?? 'text/event-stream',
+        chunks: chunks(),
+      };
+    }
+  );
+  return { stream, transport: { ...base.transport, stream } };
 }
 
 describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
@@ -137,5 +182,80 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'permission denied' } });
     expect(await client.clear('session-1')).toBe(false);
     expect(await client.clear('')).toBe(false);
+  });
+});
+
+describe('Phase 8 · Stage 8Q — Bantay chat SSE progress', () => {
+  it('reports only allow-listed step ids and ignores unknown ids or payload extras', async () => {
+    const raw =
+      sse('step', { step: 'reading_alerts', prompt: 'secret prompt', amount: 99999 }) +
+      sse('step', { step: 'unknown_step' }) +
+      sse('step', { step: 'checking_guide', guide: 'secret guide text' }) +
+      sse('step', { step: 'writing', model: 'secret-model' }) +
+      sse('answer', ANSWER);
+    const { stream, transport } = makeStreamTransport(raw);
+    const onStep = jest.fn();
+
+    const result = await createBantayChatClient(transport).sendStreaming(
+      { message: '  What did I spend? ', session_id: 'session-1' },
+      onStep
+    );
+
+    expect(stream).toHaveBeenCalledWith('bantay-chat', {
+      body: { message: 'What did I spend?', session_id: 'session-1' },
+      headers: { Accept: 'text/event-stream' },
+    });
+    expect(onStep.mock.calls.map(([step]) => step)).toEqual([
+      'reading_alerts',
+      'checking_guide',
+      'writing',
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      data: NORMALIZED_ANSWER,
+      steps: ['reading_alerts', 'checking_guide', 'writing'],
+    });
+    expect(JSON.stringify(result)).not.toContain('secret');
+    expect(JSON.stringify(onStep.mock.calls)).not.toContain('99999');
+  });
+
+  it('keeps steps seen before an error event and maps the error safely', async () => {
+    const raw =
+      sse('step', { step: 'reading_alerts' }) +
+      sse('error', { error: { message: 'rate limit reached' } });
+    const { transport } = makeStreamTransport(raw, { status: 429 });
+    const client = createBantayChatClient(transport);
+
+    expect(await client.sendStreaming({ message: 'Hello' })).toEqual({
+      ok: false,
+      reason: 'rate_limited',
+      steps: ['reading_alerts'],
+    });
+  });
+
+  it('keeps old non-streaming JSON responses working with no steps', async () => {
+    const { transport } = makeStreamTransport(JSON.stringify(ANSWER), {
+      contentType: 'application/json',
+    });
+    const client = createBantayChatClient(transport);
+
+    expect(await client.sendStreaming({ message: 'Hello' })).toEqual({
+      ok: true,
+      data: NORMALIZED_ANSWER,
+      steps: [],
+    });
+  });
+
+  it('falls back to invoke when the transport has no stream method', async () => {
+    const { invoke, transport } = makeTransport();
+    const result = await createBantayChatClient(transport).sendStreaming({
+      message: 'Hello',
+    });
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: true, data: NORMALIZED_ANSWER, steps: [] });
+    expect(
+      await createBantayChatClient(transport).sendStreaming({ message: ' ' })
+    ).toEqual({ ok: false, reason: 'invalid', steps: [] });
   });
 });
