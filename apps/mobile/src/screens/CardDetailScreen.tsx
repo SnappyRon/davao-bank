@@ -1,10 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { AppState, ScrollView, StyleSheet, Switch, View } from 'react-native';
-import { useRoute, type RouteProp } from '@react-navigation/native';
-import { AlertCircle, Eye, EyeOff, RefreshCw, Snowflake } from 'lucide-react-native';
+import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
+import {
+  AlertCircle,
+  Copy,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Snowflake,
+} from 'lucide-react-native';
 import {
   colors,
-  formatCentavosToPHP,
+  fetchUserProfile,
   phpToCentavos,
   radius,
   replaceCard,
@@ -24,9 +32,10 @@ import { supabase } from '../lib/supabase';
 import { retryStepUp } from '../utils/stepUpRetry';
 import { useConfirmSheet } from '../hooks/useConfirmSheet';
 import {
-  Badge,
+  AmountText,
   Button,
   Card,
+  DigitalCardFace,
   FeatureScreen,
   ListHairline,
   Pressable,
@@ -49,13 +58,15 @@ function groupPan(pan: string): string {
 
 export function CardDetailScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'CardDetail'>>();
-  const { confirmMoneyAction } = useSettings();
+  const { hideBalance, confirmMoneyAction } = useSettings();
   const promptTotp = useTotpPrompt();
   const { showConfirmation, confirmSheet } = useConfirmSheet();
   const toast = useToast();
 
   const [card, setCard] = useState<DigitalDebitCard>(route.params.card);
+  const [cardholderName, setCardholderName] = useState('Davao Bank customer');
   const [revealed, setRevealed] = useState<RevealedCardSecrets | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState(SECRET_DISPLAY_MS / 1000);
   const [walletVisible, setWalletVisible] = useState(false);
   const [limitInput, setLimitInput] = useState(
     (route.params.card.daily_limit_cents / 100).toFixed(2)
@@ -68,23 +79,64 @@ export function CardDetailScreen() {
 
   useEffect(() => {
     mountedRef.current = true;
+    let current = true;
+    void (async () => {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        if (!authData?.user) return;
+        const result = await fetchUserProfile(supabase, authData.user.id);
+        if (!current || result.error) return;
+        setCardholderName(result.data?.full_name?.trim() || 'Davao Bank customer');
+      } catch {
+        // Keep the generic holder when auth or profile lookup is unavailable.
+      }
+    })();
     return () => {
+      current = false;
       mountedRef.current = false;
       setRevealed(null);
     };
   }, []);
 
   useEffect(() => {
-    if (!revealed) return;
+    if (!revealed) {
+      setSecondsRemaining(SECRET_DISPLAY_MS / 1000);
+      return;
+    }
+    setSecondsRemaining(SECRET_DISPLAY_MS / 1000);
     const timer = setTimeout(hideSecrets, SECRET_DISPLAY_MS);
+    const interval = setInterval(
+      () => setSecondsRemaining((value) => Math.max(0, value - 1)),
+      1000
+    );
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState !== 'active') hideSecrets();
     });
     return () => {
       clearTimeout(timer);
-      subscription.remove();
+      clearInterval(interval);
+      subscription?.remove();
     };
   }, [revealed, hideSecrets]);
+
+  // Losing focus is as sensitive as backgrounding: no transient digits survive.
+  useFocusEffect(
+    useCallback(() => {
+      return () => hideSecrets();
+    }, [hideSecrets])
+  );
+
+  const copyValue = useCallback(
+    async (value: string, message: string) => {
+      try {
+        await Clipboard.setStringAsync(value);
+        toast.show(message);
+      } catch {
+        toast.show('Could not copy');
+      }
+    },
+    [toast]
+  );
 
   const authorize = useCallback(
     async (title: string, message: string): Promise<AuthResult> => {
@@ -97,7 +149,7 @@ export function CardDetailScreen() {
     setError(null);
     const auth = await authorize(
       'Reveal card details',
-      'Confirm your identity to show the simulated card number and CVV.'
+      'Confirm your identity to show the card number and CVV.'
     );
     if (!auth.success) {
       setError(
@@ -131,8 +183,8 @@ export function CardDetailScreen() {
     const auth = await authorize(
       freezing ? 'Freeze card' : 'Unfreeze card',
       freezing
-        ? 'Confirm that you want to freeze this simulated card.'
-        : 'Confirm that you want to unfreeze this simulated card.'
+        ? 'Confirm that you want to freeze this card.'
+        : 'Confirm that you want to unfreeze this card.'
     );
     if (!auth.success) {
       setError(
@@ -211,12 +263,12 @@ export function CardDetailScreen() {
       limitCents <= 0 ||
       limitCents > MAX_DAILY_LIMIT_CENTS
     ) {
-      setError('Daily limit must be between ₱0.01 and ₱5,000,000.00');
+      setError('Daily limit must be greater than zero and within the bank maximum.');
       return;
     }
     const auth = await authorize(
       'Change daily limit',
-      `Confirm a new daily card limit of ${formatCentavosToPHP(limitCents)}.`
+      'Confirm the new daily card limit.'
     );
     if (!auth.success) {
       setError(
@@ -251,8 +303,7 @@ export function CardDetailScreen() {
   const handleReplace = useCallback(() => {
     showConfirmation({
       title: 'Replace this card?',
-      message:
-        'Your current simulated card will stop working. A new card is issued by the server.',
+      message: 'Your current card will stop working. A new card is issued by the server.',
       confirmLabel: 'Replace card',
       cancelLabel: 'Keep card',
       destructive: true,
@@ -260,7 +311,7 @@ export function CardDetailScreen() {
         setError(null);
         const auth = await authorize(
           'Replace card',
-          'Confirm that you want to replace this simulated card.'
+          'Confirm that you want to replace this card.'
         );
         if (!auth.success) {
           setError(
@@ -288,50 +339,13 @@ export function CardDetailScreen() {
     });
   }, [authorize, promptTotp, showConfirmation, toast]);
 
-  const statusLabel = useMemo(() => {
-    if (card.status === 'frozen') return 'Frozen';
-    if (card.status === 'replaced') return 'Replaced';
-    if (card.status === 'closed') return 'Closed';
-    return 'Active';
-  }, [card.status]);
-
   return (
     <FeatureScreen title="Card details" isProcessing={busy}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <Card variant="primary" style={styles.cardArt}>
-          <Text
-            variant="caption"
-            color={colors.textInverse}
-            maxFontSizeMultiplier={TEXT_MAX_SCALE}
-          >
-            Davao Bank debit (simulation)
-          </Text>
-          <Text
-            variant="amount"
-            color={colors.textInverse}
-            tabularNums
-            maxFontSizeMultiplier={TEXT_MAX_SCALE}
-            style={styles.maskedNumber}
-          >
-            •••• {card.masked_last4}
-          </Text>
-          <View style={styles.cardArtFooter}>
-            <Text
-              variant="caption"
-              color={colors.textInverse}
-              maxFontSizeMultiplier={TEXT_MAX_SCALE}
-            >
-              Expires {card.expiry_month}/{card.expiry_year}
-            </Text>
-            <Badge
-              label={statusLabel}
-              variant={card.status === 'active' ? 'success' : 'neutral'}
-            />
-          </View>
-        </Card>
+        <DigitalCardFace card={card} cardholderName={cardholderName} />
 
         {error ? (
           <View
@@ -354,7 +368,7 @@ export function CardDetailScreen() {
         <Card style={styles.sectionCard}>
           <Text variant="h2">Card number</Text>
           {revealed ? (
-            <View testID="revealed-card-secrets">
+            <View testID="revealed-card-secrets" style={styles.revealedSecrets}>
               <Text variant="title" tabularNums maxFontSizeMultiplier={TEXT_MAX_SCALE}>
                 {groupPan(revealed.pan)}
               </Text>
@@ -362,12 +376,31 @@ export function CardDetailScreen() {
                 CVV {revealed.cvv} · Expires {revealed.expiry}
               </Text>
               <Text
+                testID="card-details-countdown"
                 variant="caption"
                 color={colors.textMuted}
                 maxFontSizeMultiplier={TEXT_MAX_SCALE}
               >
-                Hidden automatically after 30 seconds. Never share these details.
+                {`Hides in ${secondsRemaining}s`}
               </Text>
+              <Button
+                title="Copy card number"
+                variant="secondary"
+                onPress={() => void copyValue(revealed.pan, 'Card number copied')}
+                icon={<Copy size={18} color={colors.primary} />}
+              />
+              <Button
+                title="Copy expiry"
+                variant="secondary"
+                onPress={() => void copyValue(revealed.expiry, 'Expiry copied')}
+                icon={<Copy size={18} color={colors.primary} />}
+              />
+              <Button
+                title="Copy CVV"
+                variant="secondary"
+                onPress={() => void copyValue(revealed.cvv, 'CVV copied')}
+                icon={<Copy size={18} color={colors.primary} />}
+              />
               <Button
                 title="Hide card details"
                 variant="secondary"
@@ -432,15 +465,19 @@ export function CardDetailScreen() {
             maxFontSizeMultiplier={TEXT_MAX_SCALE}
           >
             Remaining today{' '}
-            {formatCentavosToPHP(card.remaining_card_day_spend_cents ?? 0)}
           </Text>
+          <AmountText
+            amountCentavos={card.remaining_card_day_spend_cents ?? 0}
+            hidden={hideBalance}
+            variant="caption"
+          />
           <TextField
             label="Daily card limit"
             value={limitInput}
             onChangeText={setLimitInput}
             keyboardType="numeric"
             maxFontSizeMultiplier={TEXT_MAX_SCALE}
-            helperText="The card limit cannot exceed the bank's ₱5,000,000.00 ceiling."
+            helperText="The card limit cannot exceed the bank's maximum."
           />
           <Button
             title="Save daily limit"
@@ -473,18 +510,8 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     paddingBottom: spacing.xl,
   },
-  cardArt: {
-    minHeight: 176,
-    justifyContent: 'space-between',
-  },
-  maskedNumber: {
-    marginVertical: spacing.lg,
-  },
-  cardArtFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+  revealedSecrets: {
+    gap: spacing.sm,
   },
   sectionCard: {
     gap: spacing.md,

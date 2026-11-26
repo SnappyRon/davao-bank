@@ -61,6 +61,31 @@
 - **Files:** `apps/mobile/src/components/FeatureScreen.tsx`, `apps/mobile/src/screens/BantayChatScreen.tsx`, `apps/mobile/src/__tests__/bantay_chat_screen.test.tsx`, `docs/agents/STATUS.md`, `PHASE8_REPORT.md`.
 - **Real checks:** `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)` (all pre-existing, none in changed files); `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 85 passed, 85 total` / `Tests: 783 passed, 783 total`; `npm run check:copy` `PASS Copy audit clean across 194 files (18 justified allowlist match(es)).`
 - **Assigned to / next:** captain review; reviewer findings to follow in a separate commit. Device/VoiceOver/Dynamic Type, Maestro, Playwright, live SSE/cards and hosted behaviour remain NOT VERIFIED here.
+- **Active phase:** Phase 9 · card UI close-out on `phase-9-cards-ui` in `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`. `Phase 9 · Merge — phase-8-integration into phase-9-cards-ui` is committed as `b3ae019` with all exports from both sides kept; the wording follow-up is committed as `Phase 9 · Fix — remove remaining card simulation wording` (this commit; hash reported to captain). No migration was added or edited.
+- **Assigned to:** Backup Development Agent (OpenCode); merge and wording fix complete, routed to `ux-reviewer` after captain verification.
+- **Exact next step:** captain verifies both commits and the `ux-reviewer` report, then owner/captain run device/VoiceOver, Maestro, Playwright, hosted card-RPC checks and any Security/Code Quality review.
+- **Last commit:** `Phase 9 · Fix — remove remaining card simulation wording` (this commit; hash reported to captain). Merge: `b3ae019`; prior Stage 9L: `4209298`.
+- **Blockers:** none locally. `BILLER_NAME` is display-only; the payment RPC still receives `creditCard.biller_id`, so no database biller-name change was needed. Hosted card RPC behaviour and device/VoiceOver, Maestro, Playwright and reviewer sign-off remain NOT VERIFIED (captain/owner). The live `get_my_card_transactions` has no card-id argument, so activity is separated by server-built credit/debit `type` but cannot distinguish two debit cards; no backend change was made. No push, no PR, no hosted writes, no `.env` read, no new dependencies, no changes to `_transfer_core`, ledger, idempotency keys or scheduled-payment runner.
+
+### Merge note (2026-11-26, phase-8-integration into phase-9-cards-ui)
+
+- `apps/mobile/src/components/index.ts` conflicted; both sides were kept: `export * from './DigitalCardFace';` and `export * from './SecurityTimelineRow';`.
+- `docs/agents/STATUS.md` conflicted in `Now`; the current Phase 9L `Now` was retained and every incoming Phase 8 handoff section below was preserved. No reviewer-owned file was edited.
+
+### Fix note (2026-11-26, Phase 9 · Fix — remove remaining card simulation wording)
+
+- `CardStatementScreen` now displays `Davao Bank Card`, `Your card statement is paid.`, `Pay the minimum or the full amount due.` and `This statement is already paid.` The value named `BILLER_NAME` is display-only; `payCardBill` still receives `creditCard.biller_id`, so no database biller-name change or friendly-label deviation was needed.
+- `CardsScreen` strips any trailing parenthesized qualifier from server activity labels instead of carrying legacy qualifier words in its own source. Card test fixtures, the biometric authorization expectation and the action-row test now use the same real copy; no card-related `simulat|prototype|demo` match remains in `apps/mobile/src`.
+- Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 87 passed, 87 total` / `Tests: 811 passed, 811 total`; `npm run check:copy` `PASS Copy audit clean across 200 files (18 justified allowlist match(es)).` Merge checks also included `npm run test:db` `630 passed, 0 failed`.
+- Routed to `ux-reviewer`; device, VoiceOver, Maestro, Playwright, hosted RPCs and other reviewer sign-offs remain NOT VERIFIED here.
+
+### Handoff note (2026-11-26, Backup Development Agent — Stage 9L cards UI)
+
+- `phase-8-integration` was first merged by fast-forward (`f08f942..b4aa336`) before Stage 9L was implemented; this later merge reconciles the Phase 8 updates made after that point.
+- `CardsScreen` now renders a paged carousel with one realistic face per account plus the credit card, page dots, selected-account label, a single 4-button action row (`Show details`, `Freeze`, `Limits`, `Wallet`, each 44 pt), real card activity scoped by the server-built transaction `type`, and a no-inbox-icon empty state. The simulation banner, duplicate `Card services` rows and prototype Wallet subtitle are gone; the Wallet sheet keeps only the exact licensing sentence.
+- `DigitalCardFace` uses brand-token layered fills, the brand logo, chip, grouped mask, `VALID THRU`, cardholder/account labels and a frosted `Frozen` pill only for frozen cards. A matching `CreditCardFace` shares the carousel.
+- `CardDetailScreen` reuses password + authenticator step-up, reveals a grouped PAN/expiry/CVV for 30 s with a countdown and copy buttons, shows `Card number copied`, and hides immediately on background, blur or unmount. No secret is logged, persisted or passed in navigation params; the global screenshot-privacy overlay is untouched.
+- RNTL covers step-up gating/cancel, 30 s fake-timer auto-hide and countdown, copy toast, background/blur hide, per-account faces, frozen overlay, `hideBalance`, page dots, action row, activity scoping and friendly empty/error states.
 
 ### Phase 8 · Stage 8U — Bantay chat UX polish (handoff, 2026-11-26)
 
