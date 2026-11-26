@@ -99,11 +99,13 @@ describe('SecurityActivityScreen', () => {
   it('groups consecutive same-kind events in one day and expands one row at a time', async () => {
     setTimeline([
       ...Array.from({ length: 3 }, (_, i) =>
-        makeEvent(`mfa-${i}`, new Date(2026, 10, 26, 18 - i, 0, 0).toISOString(), {
+        makeEvent(`mfa-${i}`, new Date(Date.now() - i * 60_000).toISOString(), {
           kind: 'mfa_changed',
         })
       ),
-      makeEvent('device-1', new Date(2026, 10, 25, 10, 0, 0).toISOString()),
+      makeEvent('device-1', new Date(Date.now() - 10 * 60_000).toISOString(), {
+        explanation: 'Recent device check',
+      }),
     ]);
 
     const view = await render(<SecurityActivityScreen />);

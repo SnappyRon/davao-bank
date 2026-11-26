@@ -69,6 +69,7 @@ import {
   ListHairline,
   groupedListStyles,
   LIST_ICON_SIZE,
+  LIST_DISC_SIZE,
   SecurityTimelineRow,
   useToast as useComponentToast,
 } from '../components';
@@ -346,6 +347,27 @@ export function BantaySecurityScreen() {
       destructive: true,
       onConfirm: async () => {
         await handleMarkEvent(event.id, 'reported_not_me');
+      },
+    });
+  };
+
+  /** Uses the existing per-event `confirmed_me` path — no new backend call. */
+  const handleMarkAllReviewed = () => {
+    const eventIds = attentionGroups
+      .map((group) => group.openEvent?.id)
+      .filter((id): id is string => Boolean(id));
+    if (eventIds.length === 0) return;
+    showConfirmation({
+      title: 'Mark all as reviewed?',
+      message: `This confirms ${eventIds.length} ${
+        eventIds.length === 1 ? 'event' : 'events'
+      } as you. We’ll keep them in Earlier.`,
+      confirmLabel: 'Mark as reviewed',
+      cancelLabel: 'Cancel',
+      onConfirm: async () => {
+        for (const eventId of eventIds) {
+          await handleMarkEvent(eventId, 'confirmed_me');
+        }
       },
     });
   };
@@ -797,6 +819,18 @@ export function BantaySecurityScreen() {
                       Needs your attention
                     </Text>
                     <GroupedList>{renderTimelineRows(attentionPreview)}</GroupedList>
+                    {attentionGroups.length > 0 ? (
+                      <Pressable
+                        onPress={handleMarkAllReviewed}
+                        accessibilityRole="button"
+                        accessibilityLabel="Mark all as reviewed"
+                        style={styles.reviewAllButton}
+                      >
+                        <Text variant="caption" color={colors.primary}>
+                          Mark all as reviewed
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 ) : null}
                 {earlierGroups.length > 0 ? (
@@ -834,9 +868,31 @@ export function BantaySecurityScreen() {
                 />
               </>
             )}
-            <Text variant="caption" color={colors.textMuted}>
-              Have a question? Ask Bantay.
-            </Text>
+            <GroupedList>
+              <Pressable
+                onPress={() => navigation.navigate('BantayChat')}
+                feedbackType="highlight"
+                accessibilityRole="button"
+                accessibilityLabel="Ask Bantay, Questions about your security"
+                style={groupedListStyles.row}
+              >
+                <Image
+                  source={MASCOT_BANTAY}
+                  style={styles.askAvatar}
+                  accessible={false}
+                  resizeMode="contain"
+                />
+                <View style={styles.rowText}>
+                  <Text variant="bodyStrong" color={colors.ink}>
+                    Ask Bantay
+                  </Text>
+                  <Text variant="caption" color={colors.textSecondary}>
+                    Questions about your security
+                  </Text>
+                </View>
+                <ChevronRight size={LIST_ICON_SIZE} color={colors.textMuted} />
+              </Pressable>
+            </GroupedList>
           </View>
 
           {/* Protections Status Links */}
@@ -1052,5 +1108,15 @@ const styles = StyleSheet.create({
   },
   seeAllButton: {
     marginTop: spacing.xs,
+  },
+  reviewAllButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  askAvatar: {
+    width: LIST_DISC_SIZE,
+    height: LIST_DISC_SIZE,
+    borderRadius: radius.pill,
   },
 });

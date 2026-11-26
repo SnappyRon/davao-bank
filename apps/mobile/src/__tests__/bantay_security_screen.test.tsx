@@ -163,7 +163,9 @@ describe('BantaySecurityScreen', () => {
     await screen.findByText('₱50,000.00');
 
     expect(screen.getByRole('button', { name: 'Ask Bantay' })).toBeTruthy();
-    expect(screen.getByText('Have a question? Ask Bantay.')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Ask Bantay, Questions about your security' })
+    ).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Ask Bantay' }));
     expect(mockNavigate).toHaveBeenCalledWith('BantayChat');
   });
@@ -779,6 +781,40 @@ describe('BantaySecurityScreen', () => {
         })
       );
       expect(mockToastShow).toHaveBeenCalledWith('Reported activity');
+    });
+
+    it('marks every attention event as reviewed through the existing confirm path', async () => {
+      setTimeline([mockEvents[0], mockEvents[1]]);
+      mockRpc.mockImplementation((fn: string) => {
+        if (fn === 'get_security_timeline') {
+          return Promise.resolve({ data: [mockEvents[0], mockEvents[1]], error: null });
+        }
+        if (fn === 'mark_event') {
+          return Promise.resolve({ data: { success: true }, error: null });
+        }
+        return Promise.resolve({ data: DEFAULT_SETTINGS, error: null });
+      });
+
+      await render(<BantaySecurityScreen />);
+      expect(await screen.findByText('Security timeline')).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Mark all as reviewed' }));
+      expect(screen.getByText('Mark all as reviewed?')).toBeTruthy();
+      await fireEvent.press(
+        screen.getAllByRole('button', { name: 'Mark as reviewed' })[0]
+      );
+
+      await waitFor(() =>
+        expect(mockRpc).toHaveBeenCalledWith('mark_event', {
+          p_event_id: 'evt-1',
+          p_status: 'confirmed_me',
+        })
+      );
+      await waitFor(() =>
+        expect(mockRpc).toHaveBeenCalledWith('mark_event', {
+          p_event_id: 'evt-2',
+          p_status: 'confirmed_me',
+        })
+      );
     });
   });
 });

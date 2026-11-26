@@ -13,7 +13,6 @@ import {
 import { colors, spacing } from '@davao-bank/shared';
 import type { SecurityEvent } from '../hooks/usePhase8Contracts';
 import { formatEventTime, type SecurityTimelineGroup } from '../utils/securityTimeline';
-import { Badge } from './Badge';
 import { Button } from './Button';
 import { groupedListStyles, LIST_ICON_SIZE } from './GroupedList';
 import { Pressable } from './Pressable';
@@ -97,7 +96,7 @@ export function SecurityTimelineRow({
           <Text
             variant="bodyStrong"
             color={colors.ink}
-            numberOfLines={1}
+            numberOfLines={2}
             maxFontSizeMultiplier={MAX_TEXT_SCALE}
           >
             {group.title}
@@ -114,9 +113,6 @@ export function SecurityTimelineRow({
           )}
         </View>
         <View style={styles.meta}>
-          {group.needsAttention ? (
-            <Badge label="Needs action" variant="warning" testID="bantay-needs-action" />
-          ) : null}
           {time ? (
             <Text
               variant="caption"
@@ -125,6 +121,18 @@ export function SecurityTimelineRow({
             >
               {time}
             </Text>
+          ) : null}
+          {group.needsAttention ? (
+            <View style={styles.status} testID="bantay-needs-action">
+              <View style={styles.statusDot} />
+              <Text
+                variant="caption"
+                color={colors.orangeText}
+                maxFontSizeMultiplier={MAX_TEXT_SCALE}
+              >
+                Action needed
+              </Text>
+            </View>
           ) : null}
         </View>
       </Pressable>
@@ -184,6 +192,18 @@ const styles = StyleSheet.create({
   meta: {
     alignItems: 'flex-end',
     gap: spacing.xs,
+    maxWidth: 92,
+  },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.orangeText,
   },
   detail: {
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -521,3 +521,34 @@ npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allow
 - NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
 - NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
+
+## Phase 8 · Fix — security timeline attention and truncation
+
+Commit: `Phase 8 · Fix — security timeline attention and truncation` (this commit). `git merge phase-8-integration --no-edit` fast-forwarded HEAD to `0115265` (`Phase 9 · Merge — phase-9-cards-ui (carousel fix)`) before editing.
+
+The owner screenshot showed three problems: the `Needs action` pill competed with the title and clipped it, the one-line summary reused the stored long AI text (`multi-factor authentication…`), and resolved or stale events remained actionable. `SecurityTimelineRow` now wraps the title to two lines and places status below the right-hand time as a small coloured dot plus `Action needed`. The summary always comes from `eventSummary()`, which calls the shared kind template; the stored AI text is shown only in the expanded detail.
+
+`isEventActionable()` in `securityTimeline.ts` now requires an unresolved `open` event. Lock and protective-lock events resolved by a later unlock are history. Two-step, device, password and limit events older than 24 hours go to `Earlier`; everything resolved or expired stays in `Earlier`. Consecutive same-kind same-day events are grouped in both sections, so the attention area can show `Two-step verification updated ×2`. Group actions still target the newest open event and use the existing `confirmed_me` / `reported_not_me` RPCs.
+
+`Mark all as reviewed` is a text button under the attention section. It opens the existing confirm sheet and, on confirmation, calls the existing per-event `confirmed_me` path for every actionable event; no backend was added. The plain `Have a question? Ask Bantay.` caption became a grouped tappable row with the Kada avatar, chevron and `Ask Bantay, Questions about your security` accessibility label, navigating to `BantayChat`.
+
+New `securityTimeline.test.ts` covers template-only summaries, actionable vs resolved events, 24-hour expiry, later-unlock resolution and attention grouping. RNTL suites cover the new status label, grouped counts, one-row-at-a-time expansion and bulk review. 44 pt targets, `accessibilityState={{ expanded }}` and `maxFontSizeMultiplier={1.4}` remain in place.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [3 in touched files are pre-existing]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 88 passed, 88 total
+                      Tests:       829 passed, 829 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+```
+
+The first full Jest pass after the fixture edit showed one timing-dependent grouping failure; the device fixture was moved to a deterministic 10-minute-old timestamp and the rerun above passed.
+
+### NOT VERIFIED — security timeline attention and truncation
+
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt and Maestro rendering: no simulator or device run was made.
+- NOT VERIFIED — hosted confirm/lock RPCs and live Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
+- NOT VERIFIED — `Mark all as reviewed` with a partially failing batch: the existing per-event path is reused; no new atomic bulk RPC exists.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer`.
