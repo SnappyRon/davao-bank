@@ -57,8 +57,20 @@ jest.mock('../components', () => {
       mockFeatureScreenProps.push({ isDirty: props.isDirty });
       return React.createElement(View, null, props.children, props.footer);
     },
-    Text: ({ children }: { children: ReactNode }) =>
-      React.createElement(RNText, null, children),
+    Text: ({
+      children,
+      accessibilityLiveRegion,
+      accessibilityRole,
+    }: {
+      children: ReactNode;
+      accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
+      accessibilityRole?: string;
+    }) =>
+      React.createElement(
+        RNText,
+        { accessibilityLiveRegion, accessibilityRole },
+        children
+      ),
     Button: ({
       title,
       onPress,
@@ -282,6 +294,26 @@ describe('SavingsGoalsScreen', () => {
     expect(screen.queryByText('No monthly plan')).toBeNull();
   });
 
+  it('speaks saved progress with the same wording shown on screen', async () => {
+    mockedFetch.mockResolvedValue({
+      data: [
+        makeGoal({
+          monthly_deposit_cents: 0,
+          current_amount_cents: 2_500_000,
+          projected_amount_cents: 2_500_000,
+        }),
+      ],
+      error: null,
+    });
+    await render(<SavingsGoalsScreen />);
+    await waitFor(() => {
+      expect(screen.getByText('Saved so far: 50% of target')).toBeTruthy();
+    });
+    expect(screen.getByTestId('goal-progress').props.accessibilityLabel).toBe(
+      'Saved so far: 50 percent of target'
+    );
+  });
+
   it('says No monthly plan when there is no plan', async () => {
     mockedFetch.mockResolvedValue({
       data: [makeGoal({ monthly_deposit_cents: 0, projected_amount_cents: 0 })],
@@ -317,6 +349,25 @@ describe('SavingsGoalsScreen', () => {
     );
     fireEvent.press(screen.getByRole('button', { name: 'Select 2027-12-31' }));
     await waitFor(() => expect(screen.getByText('Dec 31, 2027')).toBeTruthy());
+  });
+
+  it('announces and links the target-date validation error', async () => {
+    mockedFetch.mockResolvedValue({ data: [], error: null });
+    await render(<SavingsGoalsScreen />);
+    await waitFor(() => expect(screen.getByText('No savings goals yet')).toBeTruthy());
+    await fireEvent.press(screen.getByRole('button', { name: 'Add savings goal' }));
+    await waitFor(() => expect(mockFeatureScreenProps.at(-1)?.isDirty).toBe(true));
+    await fireEvent.changeText(screen.getByLabelText('Goal name'), 'Emergency fund');
+    await fireEvent.changeText(screen.getByLabelText('Target amount'), '50,000');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create goal' }));
+    await waitFor(() =>
+      expect(
+        screen.getByText('Choose a target date.').props.accessibilityLiveRegion
+      ).toBe('polite')
+    );
+    expect(
+      screen.getByRole('button', { name: /Error: Choose a target date/ })
+    ).toBeTruthy();
   });
 
   it('warns honestly that archived goals disappear', async () => {
