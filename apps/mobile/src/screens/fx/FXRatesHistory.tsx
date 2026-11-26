@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { colors, radius, spacing, formatFXRate, type FXRate } from '@davao-bank/shared';
+import { colors, radius, spacing, type FXRate } from '@davao-bank/shared';
 import { Text } from '../../components/Text';
 
 const MONTHS_SHORT = [
@@ -66,7 +66,11 @@ export function FXRatesHistory({ rates, baseCurrency }: FXRatesHistoryProps) {
               color={colors.ink}
               style={{ width: 100, textAlign: 'right' }}
             >
-              ₱{formatFXRate(Number(r.rate), baseCurrency)}
+              ₱
+              {Number(r.rate).toLocaleString('en-PH', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </Text>
           </View>
         ))}

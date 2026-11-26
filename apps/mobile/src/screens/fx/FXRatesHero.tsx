@@ -8,8 +8,6 @@ import {
   type FXPair,
   type FXPeriod,
   type FXSummary,
-  formatFXRate,
-  formatFXChange,
   typography,
 } from '@davao-bank/shared';
 import { Text } from '../../components/Text';
@@ -19,6 +17,28 @@ import { EmptyState } from '../../components/EmptyState';
 import { Pressable } from '../../components/Pressable';
 import { MASCOT_EMPTY } from '../../assets/illustrations';
 import type { ChartPoint } from './FXRatesChart';
+
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatFriendlyChartDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, , month, day] = match;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${Number(day)}`;
+}
 
 export const PAIR_OPTIONS: { pair: FXPair; base: string; label: string }[] = [
   { pair: 'USD/PHP', base: 'USD', label: 'USD / PHP' },
@@ -102,19 +122,22 @@ export function FXRatesHero({
       ) : summary ? (
         <View style={styles.rateHero}>
           <Text variant="caption" color={colors.textSecondary}>
-            {pairLabel} Indicative Rate
+            {pairLabel.replace(' / ', '/')} rate
           </Text>
           <View style={styles.rateRow}>
             <Text variant="amount" color={colors.ink} tabularNums>
               ₱
-              {formatFXRate(
-                activePoint ? activePoint.rate : summary.latestRate,
-                baseCurrency
+              {Number(activePoint ? activePoint.rate : summary.latestRate).toLocaleString(
+                'en-PH',
+                {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }
               )}
             </Text>
             {summary.direction !== 'flat' && (
               <Badge
-                label={formatFXChange(summary.changeValue, summary.changePercent)}
+                label={`${summary.changeValue > 0 ? '+' : summary.changeValue < 0 ? '−' : '±'}${Math.abs(summary.changeValue).toFixed(2)} (${summary.changeValue > 0 ? '+' : summary.changeValue < 0 ? '−' : '±'}${Math.abs(summary.changePercent).toFixed(2)}%)`}
                 variant={summary.direction === 'up' ? 'success' : 'danger'}
                 icon={
                   summary.direction === 'up' ? (
@@ -130,8 +153,8 @@ export function FXRatesHero({
 
           <Text variant="caption" color={colors.textMuted}>
             {activePoint
-              ? `Selected: ${activePoint.date}`
-              : `Reference rate date: ${summary.rateDate}`}
+              ? formatFriendlyChartDate(activePoint.date)
+              : formatFriendlyChartDate(summary.rateDate)}
           </Text>
         </View>
       ) : (

@@ -15,7 +15,7 @@ import Svg, {
   Circle,
   Text as SvgText,
 } from 'react-native-svg';
-import { colors, radius, spacing, formatFXRate, typography } from '@davao-bank/shared';
+import { colors, radius, spacing, typography } from '@davao-bank/shared';
 import { Text } from '../../components/Text';
 import { Skeleton } from '../../components/Skeleton';
 
@@ -196,7 +196,11 @@ export function FXRatesChart({
               fontWeight="600"
               fill={colors.textSecondary}
             >
-              {'₱' + formatFXRate(chartData.maxVal, baseCurrency)}
+              {'₱' +
+                chartData.maxVal.toLocaleString('en-PH', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
             </SvgText>
             <SvgText
               x={CHART_WIDTH - CHART_PADDING.right}
@@ -207,7 +211,11 @@ export function FXRatesChart({
               fontWeight="600"
               fill={colors.textMuted}
             >
-              {'₱' + formatFXRate(chartData.minVal, baseCurrency)}
+              {'₱' +
+                chartData.minVal.toLocaleString('en-PH', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
             </SvgText>
 
             {/* X-Axis Date Range Labels */}

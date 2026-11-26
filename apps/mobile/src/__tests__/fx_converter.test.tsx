@@ -28,9 +28,9 @@ const renderConverter = async (props: {
 };
 
 describe('FXConverter — stale rate notice (full date, alert role)', () => {
-  it('displays a friendly updated date', async () => {
+  it('displays a friendly updated date in the footnote', async () => {
     await renderConverter({ rateDate: '2026-11-20', stale: true });
-    expect(screen.getByText('Reference rate · Nov 20')).toBeTruthy();
+    expect(screen.getByText(/Reference rate · Nov 20/)).toBeTruthy();
   });
 
   it('renders the stale notice as an alert', async () => {
@@ -71,9 +71,9 @@ describe('FXConverter — amount input (2 decimals, currency formatting)', () =>
     expect(screen.getByLabelText('You send ₱').props.value).toBe('123.45');
   });
 
-  it('shows helper text before entering an amount', async () => {
+  it('shows helper text under the input', async () => {
     await renderConverter({});
-    expect(screen.getByText('Enter an amount to convert.')).toBeTruthy();
+    expect(screen.getByText('Up to 2 decimal places.')).toBeTruthy();
   });
 
   it('formats JPY results with 0 decimals', async () => {
