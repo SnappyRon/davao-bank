@@ -196,3 +196,77 @@
   font-size: 0.8125rem;
   color: var(--color-text);
 }
+
+.unlockedState {
+  padding: var(--space-sm);
+  background: var(--color-success-subtle, #e7f6ed);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-success, #1d7a4c);
+}
+
+.unlockedBadge {
+  margin-bottom: var(--space-xs);
+}
+
+.unlockedMeta {
+  margin: 0 0 var(--space-xs);
+  font-size: 0.8125rem;
+  color: var(--color-success, #1d7a4c);
+  font-weight: 600;
+}
+
+.unlockGuidance {
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-sm);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: var(--color-primary-subtle, #e8f0fe);
+  border-radius: var(--radius-sm);
+}
+
+.timelineHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.timelineControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.timelineOrderSelect {
+  min-width: 160px;
+}
+
+.groupedItem {
+  position: relative;
+}
+
+.expandButton {
+  margin-top: var(--space-xs);
+  padding: 2px var(--space-sm);
+  font-size: 0.75rem;
+}
+
+.expandedGroup {
+  margin-top: var(--space-sm);
+  padding: var(--space-sm);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--color-border);
+}
+
+.expandedEvent {
+  padding: var(--space-xs) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.expandedEvent:first-child {
+  border-top: none;
+}
