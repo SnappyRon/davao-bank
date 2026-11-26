@@ -67,6 +67,7 @@ import {
 export const APPLE_WALLET_BUTTON_LABEL = 'Add to Apple Wallet';
 export const APPLE_WALLET_COPY = 'Apple Wallet will work once Davao Bank is licensed.';
 export const CARDS_EMPTY_COPY = 'Your cards will appear here.';
+export const CARDS_ERROR_COPY = "We couldn't load your cards.";
 export const CARD_ACTIVITY_EMPTY_COPY = 'No card payments yet.';
 
 const TEXT_MAX_SCALE = 1.4;
@@ -110,21 +111,29 @@ function QuickAction({
   icon,
   onPress,
   disabled = false,
+  busy = false,
+  busyLabel,
+  reason,
   testID,
 }: {
   label: string;
   icon: React.ReactNode;
   onPress: () => void;
   disabled?: boolean;
+  busy?: boolean;
+  busyLabel?: string;
+  reason?: string;
   testID?: string;
 }) {
+  const accessibilityLabel =
+    busy && busyLabel ? busyLabel : disabled && reason ? `${label}, ${reason}` : label;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: disabled || busy, busy }}
       testID={testID}
-      disabled={disabled}
+      disabled={disabled || busy}
       onPress={onPress}
       style={styles.quickAction}
     >
@@ -149,7 +158,7 @@ export function CardsScreen() {
   const { hideBalance, confirmMoneyAction } = useSettings();
   const promptTotp = useTotpPrompt();
   const toast = useToast();
-  const { accounts } = useFeatureAccounts();
+  const { accounts, accountsLoading } = useFeatureAccounts();
 
   const [cardholderName, setCardholderName] = useState('Davao Bank customer');
   const [cards, setCards] = useState<MyCards | null>(null);
@@ -289,6 +298,11 @@ export function CardsScreen() {
     },
     [debitCards, goToPage]
   );
+  const selectCreditCard = useCallback(() => {
+    const index = slides.findIndex((item) => item.kind === 'credit');
+    if (index >= 0) goToPage(index);
+    setAccountPickerVisible(false);
+  }, [goToPage, slides]);
 
   const handleFreeze = useCallback(
     async (card: DigitalDebitCard) => {
@@ -360,7 +374,7 @@ export function CardsScreen() {
         {!loading && error ? (
           <View testID="cards-unavailable" style={styles.errorCard}>
             <EmptyState
-              title={CARDS_EMPTY_COPY}
+              title={CARDS_ERROR_COPY}
               icon={<CreditCardIcon size={32} color={colors.textMuted} />}
               actionTitle="Try again"
               onAction={() => void loadCards()}
@@ -434,7 +448,9 @@ export function CardsScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Choose account"
+                    accessibilityState={{ disabled: accountsLoading }}
                     testID="card-choose-account"
+                    disabled={accountsLoading}
                     feedbackType="highlight"
                     onPress={openAccountPicker}
                     style={styles.chooseAccountButton}
@@ -481,14 +497,18 @@ export function CardsScreen() {
                     testID="card-action-details"
                     icon={<Eye size={20} color={colors.primary} />}
                     onPress={() =>
-                      navigation.navigate('CardDetail', { card: selectedDebit })
+                      navigation.navigate('CardDetail', {
+                        card: selectedDebit,
+                        focus: 'details',
+                      })
                     }
                   />
                   <QuickAction
                     label="Freeze"
                     testID="card-action-freeze"
                     icon={<Snowflake size={20} color={colors.primary} />}
-                    disabled={busyCardId === selectedDebit.id}
+                    busy={busyCardId === selectedDebit.id}
+                    busyLabel="Freezing card…"
                     onPress={() => void handleFreeze(selectedDebit)}
                   />
                   <QuickAction
@@ -496,7 +516,10 @@ export function CardsScreen() {
                     testID="card-action-limits"
                     icon={<SlidersHorizontal size={20} color={colors.primary} />}
                     onPress={() =>
-                      navigation.navigate('CardDetail', { card: selectedDebit })
+                      navigation.navigate('CardDetail', {
+                        card: selectedDebit,
+                        focus: 'limits',
+                      })
                     }
                   />
                   <QuickAction
@@ -512,6 +535,8 @@ export function CardsScreen() {
                     label="View statement"
                     testID="card-action-statement"
                     icon={<Receipt size={20} color={colors.blueText} />}
+                    disabled={!statementTarget}
+                    reason="no statement available"
                     onPress={() =>
                       statementTarget &&
                       navigation.navigate('CardStatement', statementTarget)
@@ -592,6 +617,16 @@ export function CardsScreen() {
         hideBalance={hideBalance}
         onSelect={selectAccount}
         onClose={closeAccountPicker}
+        loading={accountsLoading}
+        creditCard={
+          creditCard
+            ? {
+                label: `Credit card •• ${creditCard.masked_last4}`,
+                selected: selected?.kind === 'credit',
+              }
+            : null
+        }
+        onSelectCreditCard={selectCreditCard}
       />
     </FeatureScreen>
   );

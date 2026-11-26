@@ -464,3 +464,75 @@ npm run test:db
 ```
 
 The 71 lint warnings are pre-existing repository warnings with 0 errors. NOT VERIFIED: the 15-account layout on a device, VoiceOver/Dynamic Type, Maestro, Playwright, hosted card RPCs and reviewer sign-off (captain/owner). No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.
+
+## Stage 9L — Cards UX review findings and owner issues (2026-11-26)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`, branch `phase-9-cards-ui`. `git merge phase-8-integration --no-edit` fast-forwarded `0b2ab7d..9efeac6` before editing. The source `ux2-findings.txt` contained C3–C12 only (no C1/C2), so the owner's two High issues were used in their place; accessibility findings A-05, A-06, A-07 and A-09 were folded into the same round on owner request.
+
+### Implemented
+
+- **Owner A (High):** `DigitalCardFace` renders the grouped revealed PAN, expiry and CVV on the card face; a polite `Hides in Ns` pill sits on the face and four 44 pt copy/hide chips sit directly below it. Manual hide, the 30 s timer, backgrounding and loss of focus all re-mask; the auto-hide announces `Card details hidden`.
+- **Owner B (High):** after a successful `set_card_daily_limit`, `CardDetailScreen` applies the RPC's saved cap, refetches `get_my_cards` for the fresh `remaining_card_day_spend_cents`, and toasts `Daily limit updated to ₱X`. Cancellation leaves the limit, remaining amount and input untouched with no toast.
+- **C3:** `AccountPickerSheet` gained a credit-card jump row, so the credit card is reachable even with 15 accounts. **C4:** `View statement` is disabled with the reason `no statement available` when no statement resolves. **C5:** `Show details` and `Limits` navigate with `focus: 'details' | 'limits'`, and the detail screen orders its sections and title accordingly. **C6:** the picker shows `Loading accounts…` instead of a blank sheet, and `Choose account` is disabled while accounts load. **C7/A-05:** polite countdown plus auto-hide announcement. **C8:** replacement toasts `Card replaced` and calls `navigation.goBack()`. **C9:** fetch errors use `We couldn't load your cards.` with **Try again**, distinct from the empty state. **C10:** an invalid amount shows `—` and a plain `Pay` button. **C11:** the freeze action announces `Freezing card…` and sets `busy` while the RPC is pending. **C12:** hard-coded `44`/`2` metrics now use `size.touch` / `spacing.xs`.
+- **A-06:** card-detail and statement errors are polite alert stops and take accessibility focus. **A-07:** payment button and `ResultView` detail values cap at 1.4×. **A-09:** decorative backdrop, chip, contactless mark and frozen overlay are hidden from screen readers; the parent face label carries the visible holder, expiry, card and account text and folds contactless into one stop.
+
+### Real check output
+
+Focused RNTL suite (39 tests including the new regressions):
+
+```text
+Test Suites: 1 passed, 1 total
+Tests:       39 passed, 39 total
+Snapshots:   0 total
+Time:        2.238 s
+```
+
+`npm run typecheck`:
+
+```text
+> admin@0.1.0 typecheck
+> tsc --noEmit
+
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+```
+
+`npm run lint` (tail):
+
+```text
+✖ 71 problems (0 errors, 71 warnings)
+```
+
+All warnings are pre-existing `no-explicit-any` / unused-variable warnings across the workspaces; the one new unused `groupPan` warning introduced mid-edit was removed before the final run.
+
+`npm run format:check`:
+
+```text
+Checking formatting...
+All matched files use Prettier code style!
+```
+
+`npm run test:unit`:
+
+```text
+Test Suites: 87 passed, 87 total
+Tests:       836 passed, 836 total
+Snapshots:   0 total
+Time:        69.488 s
+Ran all test suites in 4 projects.
+```
+
+`npm run test:db` (tail):
+
+```text
+✓ 9L source: all three card read functions contain only the clean label — [{"name":"admin_get_card_activity","clean":true,"stale":false},{"name":"get_my_card_statement","clean":true,"stale":false},{"name":"get_my_card_transactions","clean":true,"stale":false}]
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+
+635 passed, 0 failed
+```
+
+NOT VERIFIED: on-device reveal/VoiceOver/Dynamic Type, Maestro, Playwright, hosted card RPC behaviour and reviewer sign-off (captain/owner). No push, PR, hosted write, `.env` read, new dependency, money-engine change or reviewer-owned file edit. No migration was added or edited.
