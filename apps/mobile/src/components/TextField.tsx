@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import {
   View,
   TextInput,
@@ -40,6 +40,9 @@ export function TextField({
   ...rest
 }: TextFieldProps) {
   const [isFocused, setIsFocused] = useState(false);
+  const id = useId();
+  const labelId = `${id}-label`;
+  const messageId = `${id}-message`;
   const reduceMotion = useReducedMotion();
   const errorOpacity = useSharedValue(reduceMotion || !error ? 1 : 0);
   const prevErrorRef = useRef(error);
@@ -70,7 +73,7 @@ export function TextField({
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? (
-        <Text variant="label" color={colors.ink} style={styles.label}>
+        <Text variant="label" color={colors.ink} style={styles.label} nativeID={labelId}>
           {label}
         </Text>
       ) : null}
@@ -86,7 +89,10 @@ export function TextField({
         <TextInput
           style={[styles.input, style]}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel={label}
+          accessibilityLabel={
+            error ? `${label ?? ''}${label ? '. ' : ''}${error}` : label
+          }
+          accessibilityLabelledBy={label ? labelId : undefined}
           aria-invalid={Boolean(error)}
           onFocus={(e) => {
             setIsFocused(true);
@@ -107,6 +113,7 @@ export function TextField({
             variant="caption"
             color={colors.redText}
             style={styles.errorText}
+            nativeID={messageId}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
           >
@@ -114,7 +121,12 @@ export function TextField({
           </Text>
         </Animated.View>
       ) : helperText ? (
-        <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
+        <Text
+          variant="caption"
+          color={colors.textMuted}
+          style={styles.helperText}
+          nativeID={messageId}
+        >
           {helperText}
         </Text>
       ) : null}

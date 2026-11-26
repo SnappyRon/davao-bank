@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, StyleSheet, TextInput, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView } from 'react-native';
 import { Check, Landmark } from 'lucide-react-native';
 import {
   colors,
   spacing,
   radius,
   typography,
-  formatCentavosToPHP,
   phpToCentavos,
   quoteTimeDeposit,
   toSavingsGoalErrorMessage,
@@ -18,22 +17,26 @@ import {
 } from '@davao-bank/shared';
 import { supabase } from '../lib/supabase';
 import { reportNetworkResult } from '../lib/networkStatus';
+import { useSettings } from '../context/SettingsContext';
 import { MASCOT_EMPTY, MASCOT_ERROR } from '../assets/illustrations';
 import { formatPlainDate } from '../utils/moneyFlow';
 import {
-  FeatureScreen,
-  Text,
+  AmountText,
   Card,
   Chip,
-  AmountText,
   EmptyState,
-  Skeleton,
-  Pressable,
+  FeatureScreen,
   GroupedList,
   ListHairline,
+  Pressable,
+  Skeleton,
+  Text,
+  TextField,
   groupedListStyles,
   LIST_ICON_SIZE,
 } from '../components';
+
+const QUOTE_DEBOUNCE_MS = 300;
 
 const PRESET_PRINCIPALS = [
   { label: '₱10,000', text: '10,000' },
@@ -51,14 +54,18 @@ function formatPrincipalInput(raw: string): string {
 }
 
 export function TimeDepositPlannerContent() {
+  const { hideBalance } = useSettings();
   const [amountText, setAmountText] = useState('50,000');
   const [selectedTerm, setSelectedTerm] = useState<TimeDepositTermDays>(90);
   const [quotes, setQuotes] = useState<TimeDepositQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [debouncedCents, setDebouncedCents] = useState(() => phpToCentavos('50,000'));
 
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
+  const hasQuotesRef = useRef(false);
+  const latestCentsRef = useRef(debouncedCents);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -75,9 +82,21 @@ export function TimeDepositPlannerContent() {
       ? 'Enter an amount from ₱1,000.00 to ₱100,000,000.00.'
       : null;
 
+  useEffect(() => {
+    latestCentsRef.current = principalCents;
+  }, [principalCents]);
+
+  // Debounce the RPC: typing a principal must not fire one quote per keystroke.
+  useEffect(() => {
+    if (!hasAmount || validationError) return;
+    const timer = setTimeout(() => setDebouncedCents(principalCents), QUOTE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [hasAmount, principalCents, validationError]);
+
   const loadQuotes = useCallback(async (cents: number) => {
     const seq = ++requestSeqRef.current;
-    if (mountedRef.current) {
+    // Keep the last quotes on screen while a new quote is in flight.
+    if (mountedRef.current && !hasQuotesRef.current) {
       setLoading(true);
       setQuoteError(null);
     }
@@ -85,23 +104,40 @@ export function TimeDepositPlannerContent() {
     try {
       const { data, error } = await quoteTimeDeposit(supabase, cents, null);
       reportNetworkResult(error);
-      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+      if (
+        !mountedRef.current ||
+        seq !== requestSeqRef.current ||
+        cents !== latestCentsRef.current
+      ) {
+        return;
+      }
 
       if (error || !data) {
         setQuoteError(toSavingsGoalErrorMessage(error, 'load'));
         setQuotes([]);
+        hasQuotesRef.current = false;
       } else {
         setQuotes(data);
         setQuoteError(null);
+        hasQuotesRef.current = true;
       }
     } catch (err: unknown) {
       reportNetworkResult(err);
-      if (mountedRef.current && seq === requestSeqRef.current) {
+      if (
+        mountedRef.current &&
+        seq === requestSeqRef.current &&
+        cents === latestCentsRef.current
+      ) {
         setQuoteError(toSavingsGoalErrorMessage(err, 'load'));
         setQuotes([]);
+        hasQuotesRef.current = false;
       }
     } finally {
-      if (mountedRef.current && seq === requestSeqRef.current) {
+      if (
+        mountedRef.current &&
+        seq === requestSeqRef.current &&
+        cents === latestCentsRef.current
+      ) {
         setLoading(false);
       }
     }
@@ -112,10 +148,11 @@ export function TimeDepositPlannerContent() {
       setQuotes([]);
       setQuoteError(null);
       setLoading(false);
+      hasQuotesRef.current = false;
       return;
     }
-    void loadQuotes(principalCents);
-  }, [hasAmount, principalCents, validationError, loadQuotes]);
+    void loadQuotes(debouncedCents);
+  }, [debouncedCents, hasAmount, validationError, loadQuotes]);
 
   const selectedQuote =
     quotes.find((q) => q.term_days === selectedTerm) ?? quotes[0] ?? null;
@@ -128,42 +165,22 @@ export function TimeDepositPlannerContent() {
       </Text>
 
       <Card style={styles.inputCard}>
-        <View style={styles.labelRow}>
-          <Text variant="label" color={colors.ink} maxFontSizeMultiplier={1.4}>
-            Principal amount
-          </Text>
-          <Text variant="caption" color={colors.textMuted} maxFontSizeMultiplier={1.4}>
-            ₱1,000 to ₱100,000,000
-          </Text>
-        </View>
-
-        <View style={styles.amountInputRow}>
-          <Text variant="amount" color={colors.ink} style={styles.currencyPrefix}>
-            ₱
-          </Text>
-          <TextInput
-            value={amountText}
-            onChangeText={(text) => setAmountText(formatPrincipalInput(text))}
-            keyboardType="decimal-pad"
-            placeholder="50,000"
-            placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Principal amount in pesos"
-            accessibilityHint="Enter an amount from ₱1,000 to ₱100,000,000"
-            maxFontSizeMultiplier={1.4}
-            style={styles.amountInput}
-          />
-        </View>
-
-        {validationError ? (
-          <Text
-            variant="caption"
-            color={colors.redText}
-            accessibilityRole="alert"
-            maxFontSizeMultiplier={1.4}
-          >
-            {validationError}
-          </Text>
-        ) : null}
+        <TextField
+          label="Principal amount"
+          value={amountText}
+          onChangeText={(text) => setAmountText(formatPrincipalInput(text))}
+          keyboardType="decimal-pad"
+          placeholder="50,000"
+          error={validationError}
+          helperText="₱1,000 to ₱100,000,000"
+          maxFontSizeMultiplier={1.4}
+          leftElement={
+            <Text variant="amount" color={colors.ink} maxFontSizeMultiplier={1.4}>
+              ₱
+            </Text>
+          }
+          style={styles.amountInput}
+        />
 
         <ScrollView
           horizontal
@@ -246,7 +263,7 @@ export function TimeDepositPlannerContent() {
               variant="amount"
               color={colors.ink}
               showSign={false}
-              maxFontSizeMultiplier={1.4}
+              hidden={hideBalance}
             />
 
             <View style={styles.divider} />
@@ -255,16 +272,23 @@ export function TimeDepositPlannerContent() {
               <Text variant="body" color={colors.textSecondary}>
                 Principal
               </Text>
-              <Text variant="bodyStrong" color={colors.ink} tabularNums>
-                {formatCentavosToPHP(selectedQuote.principal_cents)}
-              </Text>
+              <AmountText
+                amountCentavos={selectedQuote.principal_cents}
+                variant="bodyStrong"
+                hidden={hideBalance}
+              />
             </View>
 
             <View style={styles.metricRow}>
               <Text variant="body" color={colors.textSecondary}>
                 Term & rate
               </Text>
-              <Text variant="bodyStrong" color={colors.ink} tabularNums>
+              <Text
+                variant="bodyStrong"
+                color={colors.ink}
+                tabularNums
+                maxFontSizeMultiplier={1.4}
+              >
                 {selectedQuote.term_days} days ·{' '}
                 {selectedQuote.annual_rate_percent.toFixed(2)}% p.a.
               </Text>
@@ -274,16 +298,20 @@ export function TimeDepositPlannerContent() {
               <Text variant="body" color={colors.textSecondary}>
                 Projected interest
               </Text>
-              <Text variant="bodyStrong" color={colors.primary} tabularNums>
-                +{formatCentavosToPHP(selectedQuote.projected_interest_cents)}
-              </Text>
+              <AmountText
+                amountCentavos={selectedQuote.projected_interest_cents}
+                direction="incoming"
+                color={colors.primary}
+                variant="bodyStrong"
+                hidden={hideBalance}
+              />
             </View>
 
             <View style={styles.metricRow}>
               <Text variant="body" color={colors.textSecondary}>
                 Maturity date
               </Text>
-              <Text variant="bodyStrong" color={colors.ink}>
+              <Text variant="bodyStrong" color={colors.ink} maxFontSizeMultiplier={1.4}>
                 {formatPlainDate(selectedQuote.maturity_date)}
               </Text>
             </View>
@@ -311,7 +339,11 @@ export function TimeDepositPlannerContent() {
                     {index > 0 ? <ListHairline /> : null}
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`${q.term_days} days at ${q.annual_rate_percent.toFixed(2)}% per year, maturity ${formatCentavosToPHP(q.maturity_amount_cents)}`}
+                      accessibilityLabel={
+                        hideBalance
+                          ? `${q.term_days} days at ${q.annual_rate_percent.toFixed(2)}% per year, maturity hidden`
+                          : `${q.term_days} days at ${q.annual_rate_percent.toFixed(2)}% per year, maturity ${formatPlainDate(q.maturity_date)}`
+                      }
                       accessibilityState={{ selected: isSelected }}
                       feedbackType="highlight"
                       onPress={() => setSelectedTerm(q.term_days)}
@@ -337,25 +369,36 @@ export function TimeDepositPlannerContent() {
                         >
                           {q.term_days} days · {q.annual_rate_percent.toFixed(2)}% p.a.
                         </Text>
-                        <Text
-                          variant="caption"
-                          color={colors.textSecondary}
-                          tabularNums
-                          maxFontSizeMultiplier={1.4}
-                        >
-                          Interest +{formatCentavosToPHP(q.projected_interest_cents)} ·
-                          Matures {formatPlainDate(q.maturity_date)}
-                        </Text>
+                        <View style={styles.interestRow}>
+                          <Text
+                            variant="caption"
+                            color={colors.textSecondary}
+                            maxFontSizeMultiplier={1.4}
+                          >
+                            {hideBalance ? 'Interest hidden' : 'Interest'}
+                          </Text>
+                          {!hideBalance ? (
+                            <AmountText
+                              amountCentavos={q.projected_interest_cents}
+                              direction="incoming"
+                              variant="caption"
+                            />
+                          ) : null}
+                          <Text
+                            variant="caption"
+                            color={colors.textSecondary}
+                            maxFontSizeMultiplier={1.4}
+                          >
+                            · Matures {formatPlainDate(q.maturity_date)}
+                          </Text>
+                        </View>
                       </View>
                       <View style={styles.termRightCol}>
-                        <Text
+                        <AmountText
+                          amountCentavos={q.maturity_amount_cents}
                           variant="bodyStrong"
-                          color={colors.ink}
-                          tabularNums
-                          maxFontSizeMultiplier={1.4}
-                        >
-                          {formatCentavosToPHP(q.maturity_amount_cents)}
-                        </Text>
+                          hidden={hideBalance}
+                        />
                         {isSelected ? <Check size={16} color={colors.primary} /> : null}
                       </View>
                     </Pressable>
@@ -386,32 +429,9 @@ const styles = StyleSheet.create({
     padding: spacing.base,
     gap: spacing.md,
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  amountInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.base,
-    minHeight: 56,
-  },
-  currencyPrefix: {
-    marginRight: spacing.xs,
-  },
   amountInput: {
-    flex: 1,
     fontFamily: typography.amount.fontFamily,
-    fontSize: 24,
-    color: colors.ink,
-    paddingVertical: spacing.sm,
+    fontSize: typography.amount.fontSize,
   },
   chipRow: {
     paddingVertical: spacing.xs,
@@ -448,6 +468,12 @@ const styles = StyleSheet.create({
   },
   termTextCol: {
     flex: 1,
+    gap: spacing.xs,
+  },
+  interestRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: spacing.xs,
   },
   termRightCol: {
