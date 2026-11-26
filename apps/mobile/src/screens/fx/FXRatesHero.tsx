@@ -179,11 +179,11 @@ export function FXRatesHero({
         })}
       </View>
 
-      {/* Note explaining no 1D intraday view (§E.2) */}
-      <Text variant="caption" color={colors.textMuted} style={styles.intradayNote}>
-        No 1D view: ECB reference rates are published once daily on business days.
-        Intraday rates are not provided.
-      </Text>
+      <View style={styles.intradayRow}>
+        <Text variant="caption" color={colors.textMuted} style={styles.intradayNote}>
+          Daily rates only.
+        </Text>
+      </View>
     </>
   );
 }
@@ -241,9 +241,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.border,
   },
+  intradayRow: {
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
   intradayNote: {
     fontSize: 11,
     fontStyle: 'italic',
-    marginBottom: spacing.md,
   },
 });
