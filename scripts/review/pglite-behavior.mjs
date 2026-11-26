@@ -15,6 +15,7 @@ import { runPhase9ServiceRequestsTests } from './pglite-phase9-service-requests.
 import { runPhase9AppointmentTests } from './pglite-phase9-appointments.mjs';
 import { runPhase9SavingsGoalsTests } from './pglite-phase9-savings-goals.mjs';
 import { runPhase9CardsTests } from './pglite-phase9-cards.mjs';
+import { runPhase9CardsPerAccountTests } from './pglite-phase9-cards-per-account.mjs';
 const MIG=fileURLToPath(new URL('../../supabase/migrations', import.meta.url));
 const db=await PGlite.create({extensions:{pgcrypto}});
 await db.exec(fs.readFileSync(new URL('./pglite-boot.sql',import.meta.url),'utf8'));
@@ -526,6 +527,8 @@ await runPhase9SavingsGoalsTests({ as, su, cust, one, bal, ok, U, A, B });
 
 // ---- Phase 9 · Stage 9H: Cards backend
 await runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B });
+// ---- Phase 9 · Stage 9K: One debit card per customer account
+await runPhase9CardsPerAccountTests({ as, su, cust, ok, U });
 // ---- Reconciliation
 const rec=await reconcile();
 ok('Reconciliation: every transfer/reversal/bill nets to zero', Number(rec.unbalanced)===0, JSON.stringify(rec));
