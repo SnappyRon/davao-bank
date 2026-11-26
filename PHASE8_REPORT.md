@@ -521,3 +521,77 @@ npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allow
 - NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
 - NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
+
+## Phase 8 · Stage 8W — bank-wide emergency freeze (backend)
+
+Commit: `Phase 8 · Stage 8W — bank-wide emergency freeze (backend)` (this commit), on worktree `/Users/ronalbert/Personal Projects/davao-bank-incident`, branch `phase-8-incident-mode` from `0115265`. `npm ci` was run; no `.env` read, no push, no PR, no hosted write, no deploy and no new dependency.
+
+Implemented migration `supabase/migrations/20261202000000_bank_incident_mode.sql`:
+
+- `public.bank_incident_state` is a true singleton (`singleton boolean primary key default true check (singleton)`) holding `active`, `started_at`, `started_by`, `reason_public` and `reason_internal`. RLS and column grants let authenticated users SELECT only `active`, `started_at` and `reason_public`; direct INSERT/UPDATE/DELETE and the internal column are denied.
+- `public.assert_bank_not_paused()` raises exactly `BANK_PAUSED`. Its EXECUTE privilege is revoked from `public`, `anon`, `authenticated` and `service_role`, so clients cannot call it directly.
+- `public.get_bank_status()` returns `{active, started_at, reason_public}` to any signed-in user and is revoked from anon/service_role.
+- `public.admin_start_incident(p_reason_public, p_reason_internal)` and `public.admin_end_incident(p_note)` both call `public.assert_admin_aal2()`, require `auth.uid()` and `public.is_admin()`, reject empty/overlong reasons, are idempotence-guarded (duplicate start/end rejected), write one `write_audit` row, and broadcast once per active customer.
+- Each toggle inserts one `security_events` row and one `notifications` row per active customer. Titles are stored in `security_events.facts` (`title`, `body`) because `notifications` has only `type` and `message`; the same titles/bodies are exported as shared constants. Start type/body are exact: `bank_incident` / `Transfers are paused` / `We've paused all transfers while we check a security issue. Your balance is safe and visible. Davao Bank will never ask you to move your money.` Resolve uses `bank_incident_resolved` / `Transfers are back on` / `Transfers are back on. You can send money again.` — the brief fixed the resolve type/title but not its body, so this minimal calm body was chosen and flagged. Internal reasons never enter customer rows.
+- `security_events_kind_check` was extended with `bank_incident` and `bank_incident_resolved` (and retains the existing `protective_lock` kind).
+- Guard added to `_transfer_core`, `transfer`, `transfer_by_account_number`, `withdraw`, `pay_bill`, `pay_payment_request` and `pay_demo_merchant`, before step-up or idempotent replay. Deposits/incoming credits have no guard. No crypto buy/sell RPC exists in `supabase/migrations` (only `pgcrypto` for UUIDs), so there was no crypto function to guard. Schedule-creation RPCs are intentionally not guarded because they move no money; the runner is the payment boundary.
+- `run_due_scheduled_payments` checks the singleton first. While paused it advances `next_run_date` with the existing weekly/monthly/daily rule, returns `{processed:0, succeeded:0, failed:0, skipped:N, bank_paused:true, execution_date}`, and does not write `scheduled_payment_runs` or `scheduled_payment_failed`. Normal runs add `skipped:0` and `bank_paused:false`.
+
+Shared clients: `packages/shared/src/supabase/bankIncident.ts` exports `getBankStatus`, `adminStartIncident`, `adminEndIncident`, `BankStatus`, `BankIncidentToggleResult` and the broadcast constants; it is re-exported from `packages/shared/src/index.ts`. `packages/shared/src/utils/errors.ts` maps `BANK_PAUSED` (and paused-transfer text) to `Transfers are paused while we check a security issue. Your money is safe.`
+
+Local tests: `scripts/review/pglite-phase8-bank-incident.mjs` is imported by `scripts/review/pglite-behavior.mjs`. It checks public/private column RLS and no direct writes; customer vs aal1 staff vs aal2 staff gates; exact status projection; one pause/resolve notification, security_event and audit row per active customer; no internal-reason leak; all six customer money entry points refusing with `BANK_PAUSED` while core remains non-callable; deposits still working; runner skip/reschedule with no failed rows; duplicate start/end rejection; and a successful transfer after resolution. `packages/shared/src/__tests__/bank_incident.test.ts` and the added `errors_and_labels` case cover RPC argument names, shared constants and error mapping.
+
+```text
+npm run typecheck -> exit 0
+npm run lint      -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 88 passed, 88 total
+                        Tests:       829 passed, 829 total
+                        Snapshots:   0 total
+                        Time:        48.414 s
+npm run test:db   -> 674 passed, 0 failed
+```
+
+Final `npm run test:db` tail:
+
+```text
+✓ 8W incident end writes one audit row with the closing note
+✓ 8W duplicate end is rejected — No active bank incident
+✓ 8W outgoing transfer works after the incident ends
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877676","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877676","unbalanced":0,"mismatched":0}
+
+674 passed, 0 failed
+```
+
+Two intermediate `npm run test:db` runs after the final code state failed in unrelated random Phase 9 card fixtures, not in any 8W check:
+
+```text
+✗ 9K read: get_my_cards never exposes PAN or CVV; reveal still does
+  [random 3-digit CVV happened to appear in the fixture JSON; 673 passed, 1 failed]
+✗ 9H control: replacement issues a fresh masked card at aal2
+  [random replacement last4 equalled the old last4; 673 passed, 1 failed]
+```
+
+The final run above is clean and every 8W check passed in all runs. These pre-existing card-fixture flakes were not changed.
+
+Money-engine preservation audit (temporary PGlite script, removed after use) compared effective `pg_get_functiondef` output with and without only the new migration:
+
+```text
+_transfer_core: ONLY GUARD LINE ADDED
+transfer: ONLY GUARD LINE ADDED
+transfer_by_account_number: ONLY GUARD LINE ADDED
+withdraw: ONLY GUARD LINE ADDED
+pay_bill: ONLY GUARD LINE ADDED
+pay_payment_request: ONLY GUARD LINE ADDED
+pay_demo_merchant: ONLY GUARD LINE ADDED
+run_due_scheduled_payments: ONLY SKIP BRANCH ADDED
+```
+
+The only runner diff was the `v_skipped_count` declaration, the incident skip/reschedule branch, and `'skipped', 0` / `'bank_paused', false` in the normal return.
+
+### NOT VERIFIED — Stage 8W
+
+- NOT VERIFIED — hosted application of `20261202000000_bank_incident_mode.sql`, live RLS, live money suites, Playwright, Maestro, device/VoiceOver and real aal2 staff toggle sessions: no hosted write or live run was made.
+- NOT VERIFIED — mobile/admin UI for the incident banner, staff toggle screens, Inbox titles and Realtime reaction: this stage is backend/shared clients only. Pending fe-opencode item remains `apps/mobile/src/screens/InboxScreen.tsx` mapping `bantay_protective_lock → Bantay froze your account`; add the two new incident types when the UI stage is assigned.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to Security + Backend QA.

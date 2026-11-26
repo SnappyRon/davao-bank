@@ -70,6 +70,9 @@ export function toUserMessage(
     return 'Set up two-step verification in Profile before sending money.';
   if (lower.includes('step_up_required') || lower.includes('step_up_expired'))
     return 'Enter the 6-digit code from your authenticator app to continue.';
+  if (lower.includes('bank_paused') || lower.includes('transfers are paused')) {
+    return 'Transfers are paused while we check a security issue. Your money is safe.';
+  }
 
   if (lower.includes('insufficient funds')) {
     if (typeof availableBalance === 'number') {
