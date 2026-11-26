@@ -11,6 +11,7 @@ import {
   BANTAY_CHAT_CACHE_TTL_MS,
   type BantayChatActionId,
 } from './chatConfig.ts';
+import type { BantayChatLookup } from './chatLookups.ts';
 import type { ChatLanguage } from './chatRedact.ts';
 
 export interface ChatHelpArticle {
@@ -21,6 +22,12 @@ export interface ChatHelpArticle {
   action: BantayChatActionId;
   text: string;
   taglish?: string;
+  /** Set when this guide is paired with a server-built lookup card. */
+  card?: BantayChatLookup;
+  textWithoutCard?: string;
+  detail?: string;
+  detailTaglish?: string;
+  taglishWithoutCard?: string;
 }
 
 export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
@@ -64,6 +71,7 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'whats my daily limit',
     ],
     action: 'open_profile_security',
+    card: 'daily_limit',
     text: 'You can see your limit and how much is left today in Bantay. Lowering a limit takes effect right away. Raising a limit takes effect after 12 hours. Bantay chat can tell you which band your limit is in, but it cannot change it for you.',
     taglish:
       'Makita nimo ang imong limit ug kung pila pa ang nahabilin karon sa Bantay. Ang pagpaubos sa limit molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Ang Bantay chat makatells lang kung unsang banda ang limit, dili kini mausab ang limit.',
@@ -179,19 +187,39 @@ export function findChatArticle(
   return best.article;
 }
 
+/**
+ * Curated lead only. When an approved card variant exists, the server uses it
+ * rather than asking the model to repeat values already shown in the card.
+ */
 export function chatArticleText(
   article: ChatHelpArticle,
-  language: ChatLanguage
+  language: ChatLanguage,
+  cardPresent = false
 ): string {
-  return language === 'taglish' && article.taglish ? article.taglish : article.text;
+  if (language === 'taglish') {
+    return (
+      (!cardPresent && article.taglishWithoutCard) || article.taglish || article.text
+    );
+  }
+  return (!cardPresent && article.textWithoutCard) || article.text;
+}
+
+/** Server-built Show more copy. Never generated or shortened by the model. */
+export function chatArticleDetail(
+  article: ChatHelpArticle,
+  language: ChatLanguage
+): string | null {
+  const detail = language === 'taglish' ? article.detailTaglish : article.detail;
+  return typeof detail === 'string' && detail.trim() ? detail : null;
 }
 
 export function chatArticleCacheKey(
   article: ChatHelpArticle,
   language: ChatLanguage,
-  contextVersion: string
+  contextVersion: string,
+  cardPresent = false
 ): string {
-  return `${article.id}:${article.version}:${language}:${contextVersion}`;
+  return `${article.id}:${article.version}:${language}:${cardPresent ? 'card' : 'plain'}:${contextVersion}`;
 }
 
 export interface ChatArticleCache {

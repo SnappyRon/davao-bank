@@ -48,6 +48,14 @@ export interface ChatValidationOptions {
   facts?: BantayFacts;
   articleText?: string | null;
   maxChars?: number;
+  /** Whole-₱100 facts supplied by this request's server-built card only. */
+  allowedAmounts?: readonly string[];
+  /** Masked `•• 1234` suffixes supplied by this request's card only. */
+  allowedSuffixes?: readonly string[];
+  /** Calendar dates supplied by this request's card only. */
+  allowedDates?: readonly string[];
+  /** Hide balances rejects every `₱` figure, including the approved bands. */
+  hideBalance?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -96,12 +104,19 @@ export function stripUnsafeChatText(text: string): { text: string; changed: bool
   return { text: stripped.trim(), changed: stripped !== text };
 }
 
-function amountsAreBands(text: string): boolean {
+function amountsAreBands(text: string, supplied: readonly string[] = []): boolean {
   const tokens = text.match(/₱\s*[\d,]+(?:\s*[–-]\s*₱?\s*[\d,]+)?/g) ?? [];
   const allowed: readonly string[] = BANTAY_CHAT_ALLOWED_AMOUNT_TOKENS;
+  const extra = new Set(
+    supplied.map((value) =>
+      value.replace(/\s+/g, '').replace(/-/g, '–').replace(/₱₱/g, '₱')
+    )
+  );
   return tokens.every((token) => {
     const normalised = token.replace(/\s+/g, '').replace(/-/g, '–').replace(/₱₱/g, '₱');
-    return allowed.includes(normalised as (typeof allowed)[number]);
+    return (
+      allowed.includes(normalised as (typeof allowed)[number]) || extra.has(normalised)
+    );
   });
 }
 
@@ -151,14 +166,32 @@ export function validateChatModelOutputDetailed(
   if (!reply || reply.length > maxChars) return { valid: false, reason: 'empty_or_long' };
   if (reply.includes('!')) return { valid: false, reason: 'exclamation' };
   if (!isSafeExplanation(reply)) return { valid: false, reason: 'unsafe' };
+  if (options.hideBalance && reply.includes('₱'))
+    return { valid: false, reason: 'amount_band' };
   // Chat replaces exact ₱ amounts with coarse bands. Validate the rest with the
-  // Stage 8E facts validator, then apply the stricter four-phrase amount check.
-  const withoutAmounts = reply.replace(/₱\s*[\d,]+(?:\s*[–-]\s*₱?\s*[\d,]+)?/g, '₱band');
+  // Stage 8E facts validator, then apply the stricter amount check. Values that
+  // this request's own card supplied (dates and masked suffixes) are neutralised
+  // first so the 8E check cannot mistake them for invented user data.
+  const suppliedSuffixes = new Set(
+    (options.allowedSuffixes ?? []).map((value) => value.replace(/\s+/g, ' '))
+  );
+  let neutralised = reply;
+  for (const date of options.allowedDates ?? []) {
+    if (date) neutralised = neutralised.split(date).join('recent day');
+  }
+  neutralised = neutralised.replace(/••\s*\d{4}/g, (token) =>
+    suppliedSuffixes.has(token.replace(/\s+/g, ' ')) ? 'last four digits' : token
+  );
+  const withoutAmounts = neutralised.replace(
+    /₱\s*[\d,]+(?:\s*[–-]\s*₱?\s*[\d,]+)?/g,
+    '₱band'
+  );
   if (!isValidExplanationForFacts(withoutAmounts, options.facts ?? NEUTRAL_CHAT_FACTS))
     return { valid: false, reason: 'facts' };
   if (stripUnsafeChatText(reply).changed) return { valid: false, reason: 'markup' };
-  if (!amountsAreBands(reply)) return { valid: false, reason: 'amount_band' };
-  if (PII_PATTERNS.some((pattern) => pattern.test(reply)))
+  if (!amountsAreBands(reply, options.allowedAmounts))
+    return { valid: false, reason: 'amount_band' };
+  if (PII_PATTERNS.some((pattern) => pattern.test(neutralised)))
     return { valid: false, reason: 'pii' };
   if (CLAIMED_ACTION_PATTERNS.some((pattern) => pattern.test(reply)))
     return { valid: false, reason: 'claimed_action' };

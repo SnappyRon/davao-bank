@@ -34,11 +34,27 @@ import {
 import { buildChatMaskedContext, NEUTRAL_CHAT_FACTS } from './chatContext.ts';
 import {
   chatArticleCacheKey,
+  chatArticleDetail,
   chatArticleText,
   createChatArticleCache,
   findChatArticle,
   type ChatArticleCache,
 } from './chatHelp.ts';
+import {
+  allowedAmountFacts,
+  allowedDateFacts,
+  allowedMaskedSuffixes,
+  buildAccountFacts,
+  buildActivityCard,
+  buildBalanceCard,
+  buildLimitCard,
+  buildSpendingCard,
+  classifyChatLookup,
+  manilaMonth,
+  BANTAY_CHAT_LOOKUP_STEPS,
+  type BantayChatCard,
+  type BantayChatLookup,
+} from './chatLookups.ts';
 import {
   checkChatMessage,
   checkChatSessionId,
@@ -119,6 +135,9 @@ export interface BantayChatResponseBody {
   source: BantayChatSource;
   session_id: string;
   quota_remaining: number;
+  /** Server-built only; never model-generated and never read from history. */
+  cards: BantayChatCard[];
+  detail?: string;
   limit_reason?: BantayChatLimitReason;
 }
 
@@ -173,6 +192,8 @@ function response(
   source: BantayChatSource,
   sessionId: string,
   remaining: number,
+  cards: readonly BantayChatCard[] = [],
+  detail?: string | null,
   limitReason?: BantayChatLimitReason
 ): BantayChatResult {
   const body: BantayChatResponseBody = {
@@ -181,7 +202,9 @@ function response(
     source,
     session_id: sessionId,
     quota_remaining: remaining,
+    cards: cards.map((card) => Object.freeze(card) as BantayChatCard),
   };
+  if (detail) body.detail = detail;
   if (limitReason) body.limit_reason = limitReason;
   return { status: 200, body };
 }
@@ -193,8 +216,60 @@ function fallback(sessionId: string, reason?: BantayChatLimitReason): BantayChat
     'fallback',
     sessionId,
     0,
+    [],
+    null,
     reason
   );
+}
+
+/**
+ * Caller-scoped, read-only lookups. All reads go through the caller JWT so RLS
+ * applies; no service-role client, no `user_id` from the request body and no
+ * money or settings RPC is ever called here. Any failure yields no card.
+ */
+async function loadLookupCard(
+  deps: BantayChatDeps,
+  lookup: BantayChatLookup,
+  userId: string,
+  hideBalance: boolean,
+  nowMs: number
+): Promise<BantayChatCard | null> {
+  try {
+    if (lookup === 'balance') {
+      const result = await deps.caller
+        .from('account_balances')
+        .select('type,account_number,balance')
+        .eq('user_id', userId)
+        .limit(5);
+      if (result.error || !Array.isArray(result.data)) return null;
+      return buildBalanceCard(result.data.filter(isRecord), hideBalance);
+    }
+    if (lookup === 'recent_activity') {
+      const result = await deps.caller.rpc('get_account_transactions', {
+        p_account_id: null,
+      });
+      if (result.error || !Array.isArray(result.data)) return null;
+      return buildActivityCard(result.data.filter(isRecord), hideBalance);
+    }
+    if (lookup === 'monthly_spending') {
+      const result = await deps.caller.rpc('get_monthly_summary', { p_month: null });
+      if (result.error || !Array.isArray(result.data)) return null;
+      return buildSpendingCard(
+        result.data.filter(isRecord),
+        manilaMonth(nowMs),
+        hideBalance
+      );
+    }
+    const result = await deps.caller.rpc('get_security_settings');
+    if (result.error || !isRecord(result.data)) return null;
+    return buildLimitCard(
+      result.data.daily_transfer_limit_centavos,
+      result.data.remaining_today_centavos,
+      hideBalance
+    );
+  } catch {
+    return null;
+  }
 }
 
 interface ProviderResult {
@@ -214,7 +289,8 @@ async function requestProvider(
   userId: string,
   payload: string,
   apiKey: string,
-  startedMs: number
+  startedMs: number,
+  preReserved = false
 ): Promise<ProviderResult> {
   const doFetch = deps.fetchImpl ?? fetch;
   const sleep =
@@ -255,18 +331,23 @@ async function requestProvider(
   let attempts = 0;
   let retryable = false;
   let retryStatus: number | undefined;
+  // A lookup request reserves once before its read; retries still reserve here.
+  let reserved = preReserved;
   while (attempts < 2) {
     // Reserve BEFORE every provider attempt, including the retry. Fail closed.
-    const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
-      p_user_id: userId,
-    });
-    if (
-      reservation.error ||
-      !isRecord(reservation.data) ||
-      reservation.data.allowed !== true
-    ) {
-      return { text: null, attempts, blocked: true, retryable: false };
+    if (!reserved) {
+      const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
+        p_user_id: userId,
+      });
+      if (
+        reservation.error ||
+        !isRecord(reservation.data) ||
+        reservation.data.allowed !== true
+      ) {
+        return { text: null, attempts, blocked: true, retryable: false };
+      }
     }
+    reserved = false;
     if (now() >= deadline) break;
     attempts += 1;
     let phase: 'fetch' | 'parse' = 'fetch';
@@ -344,6 +425,9 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   const proposedSession = checkChatSessionId(
     isRecord(deps.body) ? deps.body.session_id : undefined
   );
+  // Privacy preference is app-local and sent explicitly by the app. An absent
+  // or invalid flag leaves the app's default (amounts visible) unchanged.
+  const hideBalance = isRecord(deps.body) && deps.body.hide_balance === true;
 
   const auth = await deps.caller.auth.getUser(deps.jwt);
   if (auth.error || !auth.data?.user?.id) {
@@ -439,7 +523,9 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     actions: BantayChatActionId[],
     source: BantayChatSource,
     attempts: number,
-    saved: boolean
+    saved: boolean,
+    cards: readonly BantayChatCard[] = [],
+    detail?: string | null
   ): Promise<BantayChatResult> => {
     await log({
       function: 'bantay-chat',
@@ -452,22 +538,13 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       user_key: await hashedUserKey(userId),
       saved,
     });
-    return response(reply, actions, source, sessionId, remaining);
+    return response(reply, actions, source, sessionId, remaining, cards, detail);
   };
 
-  const cache = deps.cache ?? createChatArticleCache();
-  await emitStep('checking_guide');
+  // Article lookup is pure; run it before the pattern guard so "How do I lock
+  // my account?" still uses its curated guide. The guard runs before any
+  // account lookup, so an obvious action request never reads caller data.
   const article = findChatArticle(originalMessage, language);
-  if (article) {
-    await emitStep('writing');
-    const key = chatArticleCacheKey(article, language, contextVersion);
-    const cached = cache.get(key);
-    const reply = cached ?? chatArticleText(article, language);
-    if (!cached) cache.set(key, reply);
-    const actions: BantayChatActionId[] = [article.action];
-    return finish(reply, actions, 'article', 0, await save(reply, actions, 'article'));
-  }
-
   const guard = detectChatPreRefusal(originalMessage);
   if (guard) {
     await emitStep('writing');
@@ -486,9 +563,64 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     );
   }
 
+  // The server, never the model, decides on at most one read-only lookup. It
+  // runs only after JWT, body guards and the quota/global-reserve gate pass.
+  const lookup = classifyChatLookup(redactedMessage);
+  let card: BantayChatCard | null = null;
+  let preReserved = false;
+  if (lookup) {
+    const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
+      p_user_id: userId,
+    });
+    if (
+      reservation.error ||
+      !isRecord(reservation.data) ||
+      reservation.data.allowed !== true
+    ) {
+      return finish(
+        BANTAY_CHAT_FALLBACK_REPLY,
+        [],
+        'fallback',
+        0,
+        await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback')
+      );
+    }
+    preReserved = true;
+    await emitStep(BANTAY_CHAT_LOOKUP_STEPS[lookup]);
+    card = await loadLookupCard(deps, lookup, userId, hideBalance, now());
+  }
+
+  const cache = deps.cache ?? createChatArticleCache();
+  await emitStep('checking_guide');
+  const articleCard = article?.card === lookup ? card : null;
+  const articleCards = articleCard ? [articleCard] : [];
+  const detail = article ? chatArticleDetail(article, language) : null;
+  if (article) {
+    await emitStep('writing');
+    const cardPresent = articleCard !== null;
+    const key = chatArticleCacheKey(article, language, contextVersion, cardPresent);
+    const cached = cache.get(key);
+    const reply = cached ?? chatArticleText(article, language, cardPresent);
+    if (!cached) cache.set(key, reply);
+    const actions: BantayChatActionId[] = [article.action];
+    return finish(
+      reply,
+      actions,
+      'article',
+      0,
+      await save(reply, actions, 'article'),
+      articleCards,
+      articleCards.length ? detail : null
+    );
+  }
+
   // A guidance question with no approved article is answered from the fixed
-  // no-match reply. The model never fills knowledge-base gaps from general data.
-  if (/^(how|unsaon|paano|where|can i|what do i|is there|why)\b/i.test(originalMessage)) {
+  // no-match reply. A server-built lookup card is data, not knowledge-base
+  // text, so those questions still go to the model with rounded account facts.
+  if (
+    !card &&
+    /^(how|unsaon|paano|where|can i|what do i|is there|why)\b/i.test(originalMessage)
+  ) {
     await emitStep('writing');
     const actions: BantayChatActionId[] = ['open_support'];
     return finish(
@@ -496,7 +628,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       actions,
       'article',
       0,
-      await save(BANTAY_CHAT_NO_ARTICLE_REPLY, actions, 'article')
+      await save(BANTAY_CHAT_NO_ARTICLE_REPLY, actions, 'article'),
+      card ? [card] : []
     );
   }
 
@@ -532,6 +665,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     .filter((row) => row.content.length > 0);
   const payload = JSON.stringify({
     masked_context: { ...masked, recent_history: recentHistory },
+    account_facts: card ? buildAccountFacts(card, hideBalance, now()) : {},
+    hide_balance: hideBalance,
     user_message: redactedMessage,
     approved_articles: [],
   });
@@ -543,18 +678,27 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       [],
       'fallback',
       0,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback')
+      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      card ? [card] : []
     );
   }
 
-  const provider = await requestProvider(deps, userId, payload, deps.apiKey, startedMs);
+  const provider = await requestProvider(
+    deps,
+    userId,
+    payload,
+    deps.apiKey,
+    startedMs,
+    preReserved
+  );
   if (provider.blocked) {
     return finish(
       BANTAY_CHAT_FALLBACK_REPLY,
       [],
       'fallback',
       provider.attempts,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback')
+      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      card ? [card] : []
     );
   }
 
@@ -563,6 +707,10 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   const validated = parsed
     ? validateChatModelOutputDetailed(parsed, {
         facts: masked.events[0]?.facts ?? NEUTRAL_CHAT_FACTS,
+        allowedAmounts: allowedAmountFacts(card),
+        allowedSuffixes: allowedMaskedSuffixes(card),
+        allowedDates: allowedDateFacts(card),
+        hideBalance,
       })
     : null;
   if (validated && !validated.valid) {
@@ -574,7 +722,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       [],
       'fallback',
       provider.attempts,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback')
+      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      card ? [card] : []
     );
   }
 
@@ -589,6 +738,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     actions,
     source,
     provider.attempts,
-    await save(validated.reply, actions, source)
+    await save(validated.reply, actions, source),
+    card ? [card] : []
   );
 }

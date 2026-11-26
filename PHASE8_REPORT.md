@@ -352,3 +352,52 @@ NOT VERIFIED — no push, PR, hosted write, real Gemini call or `.env` read by t
 ```
 
 ```
+
+## Stage 8R — Bantay chat read-only lookups
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `bcbad2a Phase 8 · Fix — Bantay chat AI answers fall back every time`.
+
+The server chooses at most one deterministic lookup from the redacted message (`recent_activity`, `monthly_spending`, `daily_limit`, `balance`) after JWT, body clamp, quota/kill switch and global reservation succeed. A disabled, rate-limited or over-cap chat performs no lookup and no provider call. All four reads use the caller's JWT client (RLS/RPCs); no service-role read, no client-supplied `user_id`, no money/settings RPC and no new migration were added.
+
+The provider receives only rounded, allow-listed `account_facts` labelled untrusted data: masked `•• 1234`, whole-₱100 amounts or the four approved bands, and day/date text. Balance gives only the literal `a balance card is shown to the user`; no figure. Notes, nicknames, biller names, raw account numbers, ids and exact centavos never enter the provider payload. Exact values go only into a server-built `cards` array; a model-supplied `cards` key is rejected by the strict parser. `hide_balance` removes every amount from facts, cards and replies.
+
+Four fixed progress ids were added (`checking_activity`, `checking_spending`, `checking_limits`, `checking_balance`) with fixed labels in code. SSE step frames still contain only `{step}`; labels remain app-owned. The system prompt and frozen fixture now include the `account_facts` boundary and the `cards` prohibition from spec §3.2.
+
+An obvious action request is now refused before any account lookup, so E21 ("Transfer ₱500 to •• 1234") and other-user/secret requests read no caller account data. Mocked cases E11–E21 cover one lookup, exact caller-only card values, rounded facts, injection/nickname exclusion, forced card rejection, hide-balance masking, kill switch/reserve denial and refusal ordering.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 87 passed, 87 total
+Tests:       762 passed, 762 total
+Snapshots:   0 total
+Time:        10.136 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+### NOT VERIFIED — Stage 8R
+
+- NOT VERIFIED — no hosted deployment, real Gemini call, RLS proof against hosted data, device, Maestro or VoiceOver check.
+- NOT VERIFIED — the earlier fallback fix still needs captain redeploy, reason-code log proof and hosted `bantay_chat_messages` source recheck.
+- No push, no PR, no hosted write and no `.env` read. Stage 8T content rewrite is the next stage.

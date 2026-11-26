@@ -4,12 +4,12 @@
 
 ## Now
 
-- **Active phase:** TOP PRIORITY — diagnose and fix hosted `bantay-chat` returning zero `ai` sources while `bantay-explain` works. Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`.
-- **Assigned to:** Backup Development Agent (OpenCode); fix implemented and handed back for captain review. No deploy.
-- **Root cause found locally:** chat sent the OpenAI-style `generation_config.response_format.json_schema` shape; the Gemini Interactions API expects top-level `response_format: {type:'text', mime_type:'application/json', schema}` (the shape documented in the API reference). The mocked request now uses the documented shape; a mock that rejects the legacy shape proves the old path fell back every time.
-- **Exact next step:** captain reviews the fix commit, redeploys `bantay-chat`, checks for reason-code-only `console.error` lines (`model_http_<status>`, `model_timeout`, `model_parse`, `validator_<rule>`) and rechecks hosted `bantay_chat_messages` sources. Then start queued Stage 8R read-only lookups.
-- **Last commit:** this commit, `Phase 8 · Fix — Bantay chat AI answers fall back every time`, on top of `ecef076` (Stage 8P).
-- **Blockers:** no local blockers. Hosted logs, redeploy and live AI answers NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
+- **Active phase:** Phase 8 · Stage 8R — Bantay chat read-only lookups. Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `bcbad2a` (fallback fix).
+- **Assigned to:** Backup Development Agent (OpenCode); implementation complete and handed back for captain review. No deploy.
+- **Done:** deterministic server classifier with at most one caller-scoped lookup after the quota/reserve gate; rounded untrusted `account_facts`; server-built `cards`; strict rejection of model `cards`; `hide_balance` masking; four fixed progress ids with app-owned labels; exact §3.2 prompt fixture; mocked E11–E21 cases.
+- **Exact next step:** captain reviews this 8R commit, then the same agent applies the queued Stage 8T content rewrite (`docs/specs/phase-8-bantay-chat-content.md`) with C1–C10 mocked eval cases.
+- **Last commit:** this commit, `Phase 8 · Stage 8R — Bantay chat read-only lookups (function)`.
+- **Blockers:** no local blockers. Hosted deployment, real Gemini calls, RLS proof, device/Maestro/VoiceOver and the prior fallback-fix redeploy/log proof remain NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
 - **Earlier integrated phase:** Phase 9 integration into `phase-8-integration` in worktree `/Users/ronalbert/Personal Projects/davao-bank-p8-integration` (Metro live). Four `--no-ff` merges done in order: `bbc66ae` chat DB, `c5a16f4` chat UI, `1a306f5` cards DB, `f8e01fc` cards UI.
 - **Assigned to:** Backup Development Agent (OpenCode); merge conflict resolution and compile/format fallout fixed, handed back for captain review.
 - **Exact next step:** captain reviews the four merge commits plus `Phase 9 · Fix — integration merge fallout`, then runs hosted migration/apply, device/Maestro/VoiceOver, Playwright and live API checks.
@@ -74,6 +74,13 @@
 - Mocked regression test emulates the hosted v1beta 400 returned for the legacy nested `json_schema`, then asserts the corrected request yields an `ai` answer with no diagnostics. Other mocked cases assert `model_http_400`, `model_timeout`, `model_parse`, `validator_parse` and `validator_amount_band`.
 - Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 85 passed, 85 total` / `Tests: 743 passed, 743 total`.
 - NOT VERIFIED — captain must redeploy and read real function logs plus hosted `bantay_chat_messages` sources. No push, no PR, no hosted write, no `.env` read.
+
+### Handoff note (2026-11-26, Backup Development Agent — Stage 8R)
+
+- Read-only lookups are pure helpers in `packages/shared/src/bantay/chatLookups.ts` plus caller-only loads in `chatService.ts`. No migration, service-role read, money/settings RPC, client `user_id` or new dependency was added.
+- Guard ordering changed: curated article lookup (pure) runs first, the pattern guard runs before any account lookup, then the classifier and reserve. This preserves the lock article while ensuring transfer/other-user/secret requests read no caller account data.
+- Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` clean; `npx jest` `Test Suites: 87 passed, 87 total` / `Tests: 762 passed, 762 total`.
+- Full scope, command output and NOT VERIFIED list are in `PHASE8_REPORT.md`.
 
 ### Previous Now entries (superseded)
 

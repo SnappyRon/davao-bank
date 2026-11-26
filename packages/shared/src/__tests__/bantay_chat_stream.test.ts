@@ -19,10 +19,14 @@ function frames(text: string): Array<{ event: string; data: unknown }> {
 }
 
 describe('Bantay chat SSE wire format', () => {
-  it('limits step ids to the three contract values', () => {
+  it('limits step ids to the frozen contract values', () => {
     expect([...BANTAY_CHAT_STEPS]).toEqual([
       'reading_alerts',
       'checking_guide',
+      'checking_activity',
+      'checking_spending',
+      'checking_limits',
+      'checking_balance',
       'writing',
     ]);
     expect(BANTAY_CHAT_STEPS.every(isBantayChatStep)).toBe(true);
