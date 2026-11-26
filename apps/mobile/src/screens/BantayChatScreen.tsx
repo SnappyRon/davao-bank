@@ -1030,11 +1030,8 @@ export function BantayChatScreen() {
 
           const sourceTag = formatBantayChatSourceTag(message);
           const { lead, rest } = splitBantayChatLead(message.text);
-          const bullets = [
-            ...formatBantayChatDetail(rest),
-            ...formatBantayChatDetail(message.detail),
-          ].slice(0, 3);
-          const showMore = bullets.length > 0;
+          const detailLines = formatBantayChatDetail(message.detail);
+          const showMore = detailLines.length > 0;
           const expanded = Boolean(message.detailExpanded);
           const hasCards = Boolean(message.cards?.length);
           const actionItems: Array<{
@@ -1108,6 +1105,58 @@ export function BantayChatScreen() {
                   >
                     {lead}
                   </Text>
+                  {rest ? (
+                    <Text
+                      variant="body"
+                      color={colors.ink}
+                      maxFontSizeMultiplier={TEXT_SCALE}
+                    >
+                      {rest}
+                    </Text>
+                  ) : null}
+                  {showMore ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL
+                      }
+                      accessibilityState={{ expanded }}
+                      feedbackType="highlight"
+                      onPress={() =>
+                        setMessages((previous) =>
+                          previous.map((item) =>
+                            item.id === message.id
+                              ? { ...item, detailExpanded: !item.detailExpanded }
+                              : item
+                          )
+                        )
+                      }
+                      style={styles.showMoreButton}
+                      testID="bantay-chat-show-more"
+                    >
+                      <Text
+                        variant="label"
+                        color={colors.primary}
+                        maxFontSizeMultiplier={TEXT_SCALE}
+                      >
+                        {expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {showMore && expanded ? (
+                    <View style={styles.detailBlock} testID="bantay-chat-detail">
+                      {detailLines.map((detailLine, detailIndex) => (
+                        <Text
+                          key={`${detailLine}-${detailIndex}`}
+                          variant="body"
+                          color={colors.textSecondary}
+                          maxFontSizeMultiplier={TEXT_SCALE}
+                        >
+                          {`• ${detailLine}`}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
                   {sourceTag && !hasCards ? renderSourceTag(sourceTag, false) : null}
                   {hasCards ? (
                     <View style={styles.cardSlot}>
@@ -1141,49 +1190,6 @@ export function BantayChatScreen() {
                     </View>
                   ) : null}
                 </View>
-                {showMore ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL
-                    }
-                    accessibilityState={{ expanded }}
-                    feedbackType="highlight"
-                    onPress={() =>
-                      setMessages((previous) =>
-                        previous.map((item) =>
-                          item.id === message.id
-                            ? { ...item, detailExpanded: !item.detailExpanded }
-                            : item
-                        )
-                      )
-                    }
-                    style={styles.showMoreButton}
-                    testID="bantay-chat-show-more"
-                  >
-                    <Text
-                      variant="label"
-                      color={colors.primary}
-                      maxFontSizeMultiplier={TEXT_SCALE}
-                    >
-                      {expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {showMore && expanded ? (
-                  <View style={styles.detailBlock} testID="bantay-chat-detail">
-                    {bullets.map((bullet, bulletIndex) => (
-                      <Text
-                        key={`${bullet}-${bulletIndex}`}
-                        variant="body"
-                        color={colors.textSecondary}
-                        maxFontSizeMultiplier={TEXT_SCALE}
-                      >
-                        {`• ${bullet}`}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
                 {timeLabel ? (
                   <Text
                     variant="caption"
