@@ -21,6 +21,12 @@ export interface AmountTextProps {
   /** Caps text scaling on amounts (spec 7B.6: 1.4). */
   maxFontSizeMultiplier?: number;
   hiddenText?: string;
+  /**
+   * Render a bare `Text` instead of an animated `View` wrapper, so the amount
+   * can sit inside another `Text` as one text run (shared baseline, natural
+   * wrapping). The parent owns accessibility in this mode.
+   */
+  inline?: boolean;
 }
 
 export function AmountText({
@@ -33,6 +39,7 @@ export function AmountText({
   showSign = true,
   maxFontSizeMultiplier = 1.4,
   hiddenText = '₱••••••',
+  inline = false,
 }: AmountTextProps) {
   const reduceMotion = useReducedMotion();
   const opacity = useSharedValue(1);
@@ -69,43 +76,41 @@ export function AmountText({
     opacity: opacity.value,
   }));
 
+  let amountText: React.ReactElement;
+
   if (hidden) {
-    return (
-      <Animated.View style={animatedStyle}>
-        <Text
-          variant={variant}
-          color={color || colors.ink}
-          tabularNums
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-          style={[styles.base, style]}
-          accessibilityLabel="Amount hidden"
-          maxFontSizeMultiplier={maxFontSizeMultiplier}
-        >
-          {hiddenText}
-        </Text>
-      </Animated.View>
+    amountText = (
+      <Text
+        variant={variant}
+        color={color || colors.ink}
+        tabularNums
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        style={[styles.base, style]}
+        accessibilityLabel={inline ? undefined : 'Amount hidden'}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+      >
+        {hiddenText}
+      </Text>
     );
-  }
-
-  const formatted = formatCentavosToPHP(Math.abs(amountCentavos));
-
-  let displayColor = color;
-  let sign = '';
-
-  if (direction === 'incoming') {
-    displayColor = color || colors.primary;
-    sign = showSign ? '+' : '';
-  } else if (direction === 'outgoing') {
-    displayColor = color || colors.ink;
-    sign = showSign ? '−' : '';
   } else {
-    displayColor = color || colors.ink;
-  }
+    const formatted = formatCentavosToPHP(Math.abs(amountCentavos));
 
-  return (
-    <Animated.View style={animatedStyle}>
+    let displayColor = color;
+    let sign = '';
+
+    if (direction === 'incoming') {
+      displayColor = color || colors.primary;
+      sign = showSign ? '+' : '';
+    } else if (direction === 'outgoing') {
+      displayColor = color || colors.ink;
+      sign = showSign ? '−' : '';
+    } else {
+      displayColor = color || colors.ink;
+    }
+
+    amountText = (
       <Text
         variant={variant}
         color={displayColor}
@@ -119,8 +124,12 @@ export function AmountText({
         {sign}
         {formatted}
       </Text>
-    </Animated.View>
-  );
+    );
+  }
+
+  if (inline) return amountText;
+
+  return <Animated.View style={animatedStyle}>{amountText}</Animated.View>;
 }
 
 const styles = StyleSheet.create({
