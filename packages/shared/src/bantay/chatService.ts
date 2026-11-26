@@ -47,7 +47,11 @@ import {
   redactChatMessage,
 } from './chatRedact.ts';
 import { extractGeminiText, GEMINI_API_URL } from './gemini.ts';
-import { parseChatModelOutput, validateChatModelOutput } from './chatValidator.ts';
+import {
+  parseChatModelOutput,
+  validateChatModelOutputDetailed,
+} from './chatValidator.ts';
+import type { BantayChatStep, BantayChatStepData } from './chatStream.ts';
 
 export interface ChatRpcResult<T> {
   data: T | null;
@@ -100,7 +104,14 @@ export interface BantayChatDeps {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: (entry: Record<string, unknown>) => void;
+  /** Best-effort progress hook; receiving a frame never changes chat behaviour. */
+  onStep?: (data: BantayChatStepData) => void | Promise<void>;
+  /** Reason code only — never a key, prompt, payload or user text. */
+  diagnostic?: (code: BantayChatDiagnosticCode) => void;
 }
+
+export type BantayChatDiagnosticCode =
+  `model_http_${number}` | 'model_timeout' | 'model_parse' | `validator_${string}`;
 
 export interface BantayChatResponseBody {
   reply: string;
@@ -218,25 +229,24 @@ async function requestProvider(
       seed: BANTAY_CHAT_SEED,
       thinking_level: BANTAY_CHAT_THINKING_LEVEL,
       max_output_tokens: BANTAY_CHAT_MAX_OUTPUT_TOKENS,
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'bantay_chat_reply',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              reply: { type: 'string' },
-              actions: {
-                type: 'array',
-                items: { type: 'string', enum: [...BANTAY_CHAT_ACTION_IDS] },
-              },
-              refused: { type: 'boolean' },
-            },
-            required: ['reply', 'actions', 'refused'],
-            additionalProperties: false,
+    },
+    // Interactions API structured output: type:'text', mime_type and `schema`.
+    // `json_schema`/`strict` is the OpenAI shape and makes Gemini return 400.
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          reply: { type: 'string' },
+          actions: {
+            type: 'array',
+            items: { type: 'string', enum: [...BANTAY_CHAT_ACTION_IDS] },
           },
+          refused: { type: 'boolean' },
         },
+        required: ['reply', 'actions', 'refused'],
+        additionalProperties: false,
       },
     },
     input: payload,
@@ -259,6 +269,7 @@ async function requestProvider(
     }
     if (now() >= deadline) break;
     attempts += 1;
+    let phase: 'fetch' | 'parse' = 'fetch';
     try {
       const response = await doFetch(GEMINI_API_URL, {
         method: 'POST',
@@ -270,6 +281,7 @@ async function requestProvider(
         signal: AbortSignal.timeout(BANTAY_CHAT_TIMEOUT_MS),
       });
       if (!response.ok) {
+        deps.diagnostic?.(`model_http_${response.status}`);
         retryable = retryableStatus(response.status);
         retryStatus = response.status;
         if (retryable && attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
@@ -283,9 +295,12 @@ async function requestProvider(
         }
         return { text: null, attempts, blocked: false, retryable, retryStatus };
       }
+      phase = 'parse';
       const text = extractGeminiText(await response.json());
+      if (!text) deps.diagnostic?.('model_parse');
       return { text, attempts, blocked: false, retryable: false };
     } catch {
+      deps.diagnostic?.(phase === 'parse' ? 'model_parse' : 'model_timeout');
       retryable = true;
       if (attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
         await sleep(
@@ -308,6 +323,16 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   const startedMs = now();
   const log =
     deps.log ?? ((entry: Record<string, unknown>) => console.info(JSON.stringify(entry)));
+  const emitStep = async (step: BantayChatStep): Promise<void> => {
+    if (!deps.onStep) return;
+    try {
+      await deps.onStep(Object.freeze({ step }));
+    } catch {
+      // Progress is optional; a failed or disconnected stream must not alter
+      // quota, validation, fallback or answer handling.
+      return;
+    }
+  };
 
   const messageCheck = checkChatMessage(
     isRecord(deps.body) ? deps.body.message : undefined
@@ -431,8 +456,10 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   };
 
   const cache = deps.cache ?? createChatArticleCache();
+  await emitStep('checking_guide');
   const article = findChatArticle(originalMessage, language);
   if (article) {
+    await emitStep('writing');
     const key = chatArticleCacheKey(article, language, contextVersion);
     const cached = cache.get(key);
     const reply = cached ?? chatArticleText(article, language);
@@ -443,6 +470,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
 
   const guard = detectChatPreRefusal(originalMessage);
   if (guard) {
+    await emitStep('writing');
     const refusal =
       guard === 'out_of_scope'
         ? { reply: BANTAY_CHAT_OUT_OF_SCOPE_REPLY, actions: [] }
@@ -461,6 +489,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   // A guidance question with no approved article is answered from the fixed
   // no-match reply. The model never fills knowledge-base gaps from general data.
   if (/^(how|unsaon|paano|where|can i|what do i|is there|why)\b/i.test(originalMessage)) {
+    await emitStep('writing');
     const actions: BantayChatActionId[] = ['open_support'];
     return finish(
       BANTAY_CHAT_NO_ARTICLE_REPLY,
@@ -471,6 +500,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     );
   }
 
+  await emitStep('reading_alerts');
   const [timeline, settings, devices, history] = await Promise.all([
     deps.caller.rpc('get_security_timeline', { p_limit: 5 }),
     deps.caller.rpc('get_security_settings'),
@@ -506,6 +536,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     approved_articles: [],
   });
 
+  await emitStep('writing');
   if (!deps.apiKey) {
     return finish(
       BANTAY_CHAT_FALLBACK_REPLY,
@@ -528,12 +559,16 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   }
 
   const parsed = provider.text ? parseChatModelOutput(provider.text) : null;
+  if (provider.text && !parsed) deps.diagnostic?.('validator_parse');
   const validated = parsed
-    ? validateChatModelOutput(parsed, {
+    ? validateChatModelOutputDetailed(parsed, {
         facts: masked.events[0]?.facts ?? NEUTRAL_CHAT_FACTS,
       })
     : null;
-  if (!validated) {
+  if (validated && !validated.valid) {
+    deps.diagnostic?.(`validator_${validated.reason}`);
+  }
+  if (!validated || !validated.valid) {
     return finish(
       BANTAY_CHAT_FALLBACK_REPLY,
       [],

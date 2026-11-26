@@ -45,10 +45,19 @@ export {
 export {
   handleBantayChat,
   type BantayChatDeps,
+  type BantayChatDiagnosticCode,
   type BantayChatResult,
   type ChatCallerClient,
   type ChatServiceClient,
 } from '../../../packages/shared/src/bantay/chatService.ts';
+export {
+  BANTAY_CHAT_STEPS,
+  formatBantayChatSSE,
+  isBantayChatStep,
+  type BantayChatStep,
+  type BantayChatStepData,
+  type BantayChatStreamEvent,
+} from '../../../packages/shared/src/bantay/chatStream.ts';
 export {
   isFaithfulToArticle,
   parseChatModelOutput,

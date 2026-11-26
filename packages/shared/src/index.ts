@@ -14,4 +14,5 @@ export * from './bantay/templates';
 export * from './bantay/gemini';
 export * from './bantay/signin';
 export * from './bantay/chat';
+export * from './bantay/chatStream';
 export * from './serviceRequests';
