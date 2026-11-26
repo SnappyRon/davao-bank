@@ -450,3 +450,122 @@ One earlier `npx jest` run was interrupted by a Jest worker SIGSEGV in `apps/mob
 - NOT VERIFIED — no hosted deployment, real Gemini call, device/Maestro/VoiceOver or Show more UI check.
 - NOT VERIFIED — the owner-approved contact details for `09-contact-support.md` are still missing; its status was not changed and it remains unindexed.
 - No push, no PR, no hosted write and no `.env` read. Stage 8V explanation rewrite is queued next.
+
+## Phase 8 · Fix — Bantay chat layout
+
+Commit: `8b6adc0 Phase 8 · Fix — Bantay chat layout` (standalone, before 8Q).
+
+Owner screenshot finding: the composer's text input was squeezed to a tiny sliver on the left with a full-width Send pill overlapping it. The fix gives the input `flex: 1`, caps multiline at four lines (96 pt), and puts a 44 pt icon-only Send control on the right with explicit `accessibilityState.disabled`. The safety line appears once in the footer, quick replies use a horizontal scroller with a visible indicator and symmetric edge padding, and a failed send shows only one inline failure + Retry state with no second fallback bubble. The Expo dev gear is unrelated and was ignored.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       736 passed, 736 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8Q — Bantay chat progress indicator
+
+Commit: `a708bd1 Phase 8 · Stage 8Q — Bantay chat progress indicator`.
+
+The shared client gained `sendStreaming` with incremental SSE parsing, allow-listed step ids only and `Accept: text/event-stream`; old JSON/invoke responses keep working with no steps. The app transport uses authenticated `fetch` with decoded reader chunks. The chat screen shows one activity row under the in-flight user message with a Reanimated Kada pulse (static dot under Reduce Motion), app-owned captions, polite announce-once per distinct step, a `Writing an answer…` fallback, and a hideable `Checked: security alerts · guide` note built only from checks that ran. Unknown step ids are ignored in both client and screen; no prompt text, event data, amounts, account numbers, model name or KB content reaches the app callback.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       742 passed, 742 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8S — Bantay chat account cards (app side)
+
+Commit: `Phase 8 · Stage 8S — Bantay chat account cards` (this commit).
+
+The shared chat contract now types and strictly normalizes server-built `cards` for `balance`, `recent_activity`, `monthly_spending` and `daily_limit`; malformed fields and unknown card types are dropped. The four account-lookup step ids were added to the allow-list and mapped to their exact captions. A new non-interactive `BantayChatCards` component renders cards under the assistant reply using existing Card/AmountText styling, TransactionRow-style activity lines, a spending breakdown and a daily-limit meter. Every amount is masked when `hideBalance` is on; no card adds a money action, link, cap or kill-switch change.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       748 passed, 748 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8U — Bantay chat polish
+
+Commit: `Phase 8 · Stage 8U — Bantay chat polish` (this commit).
+
+Implemented the authoritative polish spec from `git show phase-8-chat-polish:docs/design/phase-8-bantay-chat-polish.md` on top of merge `829254a` (`Phase 9 · Merge — phase-8-protective-freeze-admin`).
+
+- Welcome empty state: decorative 32 pt Kada, `Hi, I'm Bantay.`, purpose line, four curated questions and `About this chat`; exact info-sheet body, no greeting disclaimer.
+- Assistant cell fixed order: decorative 24 pt avatar, answer-first lead, one source tag (rendered cards → `Your account data`; guide → `Answer from Bantay's guide`; real alert check → `Checked: your security alerts`; otherwise none), non-interactive cards, ≤2 actions, `Show more`/detail, time caption. The duplicate checked note and its hide control are removed; progress is transient.
+- Shared `BantayChatResponse` now carries optional `detail`, strictly normalized (safe text only, capped); the app hides it behind `Show more`/`Show less` and includes disclosure state in the combined accessibility label.
+- Composer: no visible `Message` label, placeholder `Ask Bantay about your account security…`, a11y name `Message Bantay`, 52 pt four-line input with 500-char counter above 450, 44 pt icon-only Send with explicit disabled state in exactly the specified conditions.
+- One pinned footer trust line; one quick-reply rail directly above the composer after the first message; Asia/Manila day separators and per-exchange time captions; polite announcements for steps, answers and errors; Reduce Motion static dot.
+- Exact copy for send failure, offline, daily/minute limit, fallback, clear failure, no-guide and out-of-scope, each with at most one retry path; draft and history preserved on failure.
+- Shared `Card`, `Chip`, `Button` and `AmountText` gained opt-in labelled focus stops / 1.4× text caps for the non-interactive cards; no new dependencies.
+- Rollout guard: the merged Edge Function still has no 8R cards or `detail`, so the data chip `What's my daily limit?` is replaced by `Is my account locked?` in the welcome card and hidden from the composer rail (`BANTAY_CARDS_SHIPPED = false`). No band prose or card-incoming claim is rendered.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 85 passed, 85 total
+                      Tests:       781 passed, 781 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## NOT VERIFIED — chat follow-ups
+
+- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing, server-built account cards and the optional `detail` field: no hosted call or write was made; tests mock the app client/transport. The rollout guard is active until backend 8R ships.
+- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: unchanged backend work.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering, including the welcome card, composer, card focus stops and announcement timing.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to `ux-reviewer`.
+
+## Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db
+
+Conflict resolution: `packages/shared/src/bantay/chat.ts` was rebuilt from the app's client (SSE parser, step ids, local card types, `detail`, nested error classification) with the chat-db side's `hide_balance` request field restored in `chatBody`. Card validation rejects negative centavos and drops any card the server marked `hidden`; both the app's `credit`/`debit`/`incoming`/`outgoing` and the deployed server's `in`/`out` directions are accepted, and the mobile card renderer maps `in` to incoming. `packages/shared/src/index.ts` explicitly names the app-facing `BantayChatCard` so both this and the server-built `chatLookups.ts` contract stay exported. `PHASE8_REPORT.md` and `docs/agents/STATUS.md` keep both branches' handoffs.
+
+The deployed function is unchanged: `git diff 0e93c81 -- supabase/functions` is empty. No migration, money engine, quota or prompt file was edited by this merge resolution.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 72 problems (0 errors, 72 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 88 passed, 88 total
+Tests:       815 passed, 815 total
+Snapshots:   0 total
+Time:        16.372 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+The 72 lint warnings are pre-existing (0 errors, none introduced by the conflict resolution). Stage 8V is not part of this merge; its WIP is stashed as `8V WIP before Phase 9 integration merge` and was intentionally not applied (captain reassigned it).

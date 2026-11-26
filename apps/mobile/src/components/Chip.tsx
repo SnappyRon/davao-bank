@@ -13,9 +13,17 @@ export interface ChipProps {
   onPress: () => void;
   style?: ViewStyle;
   icon?: React.ReactNode;
+  maxFontSizeMultiplier?: number;
 }
 
-export function Chip({ label, selected = false, onPress, style, icon }: ChipProps) {
+export function Chip({
+  label,
+  selected = false,
+  onPress,
+  style,
+  icon,
+  maxFontSizeMultiplier,
+}: ChipProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -34,7 +42,7 @@ export function Chip({ label, selected = false, onPress, style, icon }: ChipProp
       {icon ? <View style={styles.iconContainer}>{icon}</View> : null}
       <Text
         variant="label"
-        maxFontSizeMultiplier={1.4}
+        maxFontSizeMultiplier={maxFontSizeMultiplier ?? 1.4}
         color={selected ? colors.primary : colors.textSecondary}
         style={styles.label}
       >

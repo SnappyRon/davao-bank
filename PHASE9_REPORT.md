@@ -151,3 +151,99 @@ The first `npx jest` run, launched alongside other checks, reported 6/73 suites 
 Deviation from spec, reported to captain: `credit_cards.biller_id` is indexed but not `unique`, because the single seeded biller named `Davao Bank Card (simulation)` is shared by both demo customers (`billers.name` is itself unique). One card per owner is enforced by the `user_id` primary key. The merchant ledger trigger also requires the audited `card_merchant_payment_started` intent, so a bare `transfer` to a merchant settlement account cannot bypass the card RPC.
 
 NOT VERIFIED: applying the migration to hosted Supabase, running `npm run seed` there, all live suites, Playwright, Maestro, device/VoiceOver, Apple Wallet UI stage and Security reviewer sign-off — owner/captain tasks.
+
+## Stage 9H — Security + Backend QA fixes (2026-11-26)
+
+Branch `phase-9-cards-db` was fast-forwarded to `e9b18ff` by merging `phase-8-integration` before these fixes. The captain's commit title `Phase 9 · Fix — cards payment owner lookup and key handling` covers both findings in the still-unapplied migration `20261130200000_phase9_cards.sql`.
+
+- **HIGH — shared biller owner resolution:** `enforce_credit_card_payment()` now derives the payer owner from `new.payer_account`, selects the card with `INTO STRICT` on `(user_id, biller_id)`, and resolves the statement by owner plus its unique `payment_reference`. A non-card biller still passes through unchanged. The PGlite suite now funds customer B and proves B pays B's own statement on the shared biller, that B's derived due falls by that payment, and that A's due is untouched. The existing cross-customer case still rejects B paying A's reference.
+- **MEDIUM — real Vault preference and no client-readable key:** `_phase9_cards_init_key()` creates the named Vault secret when absent, makes Vault authoritative in `_phase9_cards_key()`, clears both the session and persisted `app.cards_encryption_key` when Vault is present, and fails closed (`PHASE9_CARDS_KEY_MISSING`) if a Vault schema exists but the named secret is unavailable. PGlite has no Vault, so its generated GUC fallback remains explicitly documented; the suite simulates Vault before seeding and proves a stale GUC cannot win. Vault views are revoked from `public`, `anon`, `authenticated` and `service_role`; key/init/decrypt helpers are revoked from all client roles. New checks confirm `authenticated` and `service_role` cannot call the helpers and `authenticated` cannot read `vault.decrypted_secrets`.
+
+Real check output after the fixes:
+
+```text
+npm run test:db
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+611 passed, 0 failed
+
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+Test Suites: 84 passed, 84 total
+Tests:       735 passed, 735 total
+Snapshots:   0 total
+```
+
+The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merged workspaces; there are no errors. NOT VERIFIED after these edits: hosted Vault secret creation/readback, hosted migration apply, `npm run seed`, all live suites, Playwright, Maestro, device/VoiceOver and a fresh Security reviewer sign-off — captain/owner tasks. `_transfer_core`, idempotency keys, the ledger and scheduled-payment runner remain untouched; no new dependency was added and nothing was pushed.
+
+## Stage 9K — debit card for every customer account (2026-11-26)
+
+`git merge phase-8-integration` fast-forwarded `phase-9-cards-db` to `f08f942` before this stage. The new migration is `supabase/migrations/20261130300000_phase9_cards_per_account.sql`; the applied Phase 9 cards migration `20261130200000` was not edited.
+
+- **Automatic per-account issue:** `public._phase9_issue_debit_card(p_account_id uuid)` is `SECURITY DEFINER`, uses an advisory transaction lock, reuses `_phase9_fake_pan`, `_phase9_fake_cvv` and `_phase9_cards_encrypt`, and returns the existing active/frozen card when re-invoked for the same account. It skips missing accounts, non-customer roles, non-savings/checking types, non-PHP currency and inactive status. `trg_phase9_cards_issue_account` fires `AFTER INSERT` on `public.accounts`, and `_phase9_cards_backfill_accounts()` was run once at migration apply for existing qualifying accounts; both remain safe to rerun.
+- **ACL:** execute is revoked from `public`, `anon`, `authenticated` and `service_role` on the new helper, trigger, backfill and redefined linked-account guard functions. `get_my_cards()` is granted only to `authenticated`.
+- **Read shape:** `get_my_cards()` now returns one usable card per account with `label`, `account_label`, `linked_account_label` and `linked_account_last4` (`Savings •• nnnn` / `Checking •• nnnn`), masked/display number, expiry, status, daily limit and remaining spend. It never returns PAN, CVV or ciphertext; full fake PAN/CVV still require the existing step-up `reveal_card_secrets`.
+- **PGlite coverage:** new `scripts/review/pglite-phase9-cards-per-account.mjs`, registered after the 9H suite in `scripts/review/pglite-behavior.mjs`, proves a new account gets a card, a second account gets a distinct card, system/admin/biller/merchant-owned accounts get none, re-issue and backfill are idempotent, the label/masked/expiry shape is correct, no client can call the issue or backfill helpers, reveal still works, and all three new functions are `SECURITY DEFINER` with a locked `search_path`.
+
+Real check output after Stage 9K:
+
+```text
+npm run test:db
+✓ 9K ACL: customer cannot call the card-issue helper — permission denied for function _phase9_issue_debit_card
+✓ 9K ACL: anon cannot call the card-issue helper — permission denied for function _phase9_issue_debit_card
+✓ 9K ACL: service_role cannot call the card-issue helper — permission denied for function _phase9_issue_debit_card
+✓ 9K trigger: a new customer checking account gets its own usable debit card
+✓ 9K card data: masked number matches the encrypted fake PAN and expiry is one year out
+✓ 9K idempotency: re-issuing for the same account returns the existing card only
+✓ 9K trigger: a second customer account gets a distinct debit card
+✓ 9K trigger: system- and admin-owned accounts get no debit card — []
+✓ 9K trigger: biller and merchant settlement accounts get no debit card — []
+✓ 9K backfill: one-time pass issues a card for the missing active customer account
+✓ 9K backfill: rerunning issues nothing and leaves one card per account
+✓ 9K read: get_my_cards returns exactly one debit card per account
+✓ 9K read: each card carries the account link label, masked number and expiry
+✓ 9K read: get_my_cards never exposes PAN or CVV; reveal still does
+✓ 9K reveal: step-up reveal remains the only customer route to full fake PAN/CVV
+✓ 9K security metadata: issue/trigger/backfill functions are SECURITY DEFINER with locked search_path
+✓ 9K trigger: AFTER INSERT trigger is installed on public.accounts
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+630 passed, 0 failed
+
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@0.1.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+Test Suites: 85 passed, 85 total
+Tests:       781 passed, 781 total
+Snapshots:   0 total
+Time:        57.39 s, estimated 1 m
+```
+
+The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merged workspaces; there are no errors and none are in the new files. NOT VERIFIED: hosting apply of `20261130300000`, `npm run seed`, all live suites, Playwright, Maestro, device/VoiceOver, and Backend/Security reviewer sign-off — captain/owner tasks. `_transfer_core`, idempotency keys, the ledger and scheduled-payment runner remain untouched; no push, hosted write, `.env` read or new dependency.

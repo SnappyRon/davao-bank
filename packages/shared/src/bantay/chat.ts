@@ -7,8 +7,6 @@
  * sends a message plus the server-issued session id.
  */
 
-import type { BantayChatCard } from './chatLookups.ts';
-
 export const BANTAY_CHAT_ACTION_IDS = [
   'open_bantay',
   'open_profile_security',
@@ -20,6 +18,19 @@ export const BANTAY_CHAT_ACTION_IDS = [
 ] as const;
 
 export type BantayChatActionId = (typeof BANTAY_CHAT_ACTION_IDS)[number];
+
+/** Server-sent progress ids. Labels are app-owned, never sent by the server. */
+export const BANTAY_CHAT_STEP_IDS = [
+  'reading_alerts',
+  'checking_guide',
+  'writing',
+  'checking_activity',
+  'checking_spending',
+  'checking_limits',
+  'checking_balance',
+] as const;
+export type BantayChatStepId = (typeof BANTAY_CHAT_STEP_IDS)[number];
+
 export type BantayChatSource = 'ai' | 'article' | 'fallback' | 'refusal';
 export type BantayChatFailureReason =
   'invalid' | 'offline' | 'rate_limited' | 'daily_limit' | 'server';
@@ -33,21 +44,63 @@ export interface BantayChatRequest {
   hide_balance?: boolean;
 }
 
+/** Exact server-fetched values for the app to render; never model-generated. */
+export interface BantayChatBalanceAccount {
+  label: string;
+  balance_centavos: number;
+}
+export interface BantayChatActivityItem {
+  title: string;
+  masked_counterparty: string;
+  amount_centavos: number;
+  /** `in`/`out` are the deployed server's spelling; the others are app-local. */
+  direction: 'credit' | 'debit' | 'incoming' | 'outgoing' | 'in' | 'out';
+  occurred_at: string;
+}
+export interface BantayChatSpendingCategory {
+  name: string;
+  amount_centavos: number;
+}
+export interface BantayChatCard {
+  type: 'balance' | 'recent_activity' | 'monthly_spending' | 'daily_limit';
+  accounts?: BantayChatBalanceAccount[];
+  items?: BantayChatActivityItem[];
+  month?: string;
+  categories?: BantayChatSpendingCategory[];
+  limit_centavos?: number;
+  remaining_centavos?: number;
+}
+
 export interface BantayChatResponse {
   reply: string;
+  /** Optional progressive detail; the app keeps it behind Show more. */
+  detail?: string;
   actions: BantayChatActionId[];
   source: BantayChatSource;
   session_id: string;
   /** 0 means the daily quota is exhausted; NaN means the server omitted it. */
   quota_remaining: number;
-  /** Trusted, server-built lookup cards. Never model-generated. */
-  cards: BantayChatCard[];
-  /** Curated Show more copy, attached by the server after validation. */
-  detail?: string;
+  /** Absent when the server ran no account lookups. */
+  cards?: BantayChatCard[];
 }
 
 export type BantayChatResult =
   { ok: true; data: BantayChatResponse } | { ok: false; reason: BantayChatFailureReason };
+
+/** Steps are returned in arrival order, de-duplicated, and never carry data. */
+export type BantayChatStreamResult =
+  | { ok: true; data: BantayChatResponse; steps: BantayChatStepId[] }
+  | { ok: false; reason: BantayChatFailureReason; steps: BantayChatStepId[] };
+
+/** A stream is either SSE text chunks or a plain JSON body (old clients). */
+export interface BantayChatStreamResponse {
+  ok: boolean;
+  status?: number;
+  contentType?: string | null;
+  chunks?: AsyncIterable<string> | null;
+  json?: string | null;
+  error?: unknown | null;
+}
 
 /** Minimal transport shape so the shared client stays usable from RN and Deno. */
 export interface BantayChatTransport {
@@ -59,10 +112,20 @@ export interface BantayChatTransport {
     name: string,
     params: Record<string, unknown>
   ): Promise<{ data: unknown; error: unknown | null }>;
+  stream?(
+    name: string,
+    options: { body: Record<string, unknown>; headers: Record<string, string> }
+  ): Promise<BantayChatStreamResponse>;
 }
 
 export interface BantayChatClient {
+  /** Non-streaming path kept for old callers. */
   send(request: BantayChatRequest): Promise<BantayChatResult>;
+  /** Requests SSE via Accept and reports only allow-listed step ids. */
+  sendStreaming(
+    request: BantayChatRequest,
+    onStep?: (step: BantayChatStepId) => void
+  ): Promise<BantayChatStreamResult>;
   clear(sessionId: string): Promise<boolean>;
 }
 
@@ -84,6 +147,88 @@ function isActionId(value: unknown): value is BantayChatActionId {
   );
 }
 
+function isStepId(value: unknown): value is BantayChatStepId {
+  return (
+    typeof value === 'string' &&
+    (BANTAY_CHAT_STEP_IDS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Only the allow-listed id survives. Unknown steps and every other field in a
+ * step payload (prompt text, event data, amounts, KB content) are discarded.
+ */
+export function normalizeBantayChatStep(raw: unknown): BantayChatStepId | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const step = (raw as { step?: unknown }).step;
+  return isStepId(step) ? step : null;
+}
+
+function safeJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+interface SseEvent {
+  event: string;
+  data: string;
+}
+
+/** Incremental SSE parser: chunk boundaries may split any line. */
+async function* parseSseEvents(chunks: AsyncIterable<string>): AsyncGenerator<SseEvent> {
+  let buffer = '';
+  let event = '';
+  let data = '';
+
+  const takeEvent = (): SseEvent | null => {
+    if (!event && !data) return null;
+    const next = { event, data };
+    event = '';
+    data = '';
+    return next;
+  };
+
+  const handleLine = (line: string): SseEvent | null => {
+    const normalized = line.endsWith('\r') ? line.slice(0, -1) : line;
+    if (!normalized) return takeEvent();
+    if (normalized.startsWith('event:')) {
+      event = normalized.slice(6).trim();
+    } else if (normalized.startsWith('data:')) {
+      data += (data ? '\n' : '') + normalized.slice(5).trimStart();
+    }
+    return null;
+  };
+
+  for await (const chunk of chunks) {
+    if (typeof chunk !== 'string') continue;
+    buffer += chunk;
+    let newline = buffer.indexOf('\n');
+    while (newline !== -1) {
+      const dispatched = handleLine(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+      if (dispatched) yield dispatched;
+      newline = buffer.indexOf('\n');
+    }
+  }
+  if (buffer) {
+    const dispatched = handleLine(buffer);
+    if (dispatched) yield dispatched;
+  }
+  const final = takeEvent();
+  if (final) yield final;
+}
+
+async function collectChunks(chunks: AsyncIterable<string>): Promise<string> {
+  let text = '';
+  for await (const chunk of chunks) {
+    if (typeof chunk === 'string') text += chunk;
+  }
+  return text;
+}
+
 /** Trims and clamps the message before it leaves the device. */
 export function normalizeBantayChatMessage(message: unknown): string | null {
   if (typeof message !== 'string') return null;
@@ -93,125 +238,110 @@ export function normalizeBantayChatMessage(message: unknown): string | null {
   return trimmed;
 }
 
-const CARD_TITLES = new Set([
-  'Transfer to',
-  'Received from',
-  'Payment to',
-  'Cash out',
-  'Account adjustment',
-  'Reversed transaction',
-  'Transaction with',
-]);
-const CATEGORY_NAMES = new Set([
-  'Money in',
-  'Transfers',
-  'Bills',
-  'Cash out',
-  'Adjustments',
-  'Other',
-]);
+const CARD_DIRECTIONS = ['credit', 'debit', 'incoming', 'outgoing', 'in', 'out'] as const;
 
-function cardAmount(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : null;
+function isSafeText(value: unknown, maxLength = 120): value is string {
+  return (
+    typeof value === 'string' &&
+    Boolean(value.trim()) &&
+    value.length <= maxLength &&
+    !hasControlCharacters(value)
+  );
 }
 
-function cardText(value: unknown, allowed?: ReadonlySet<string>): string | null {
-  if (typeof value !== 'string' || value.length > 80) return null;
-  return !allowed || allowed.has(value) ? value : null;
+function isCentavos(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-/**
- * Rebuilds a card from allow-listed fields only. Raw pass-through would let a
- * tampered function payload inject free text into the app.
- */
-export function normalizeBantayChatCard(raw: unknown): BantayChatCard | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const card = raw as Record<string, unknown>;
-  const hidden = card.hidden === true;
-  if (card.type === 'balance') {
-    const accounts = Array.isArray(card.accounts)
-      ? card.accounts
-          .filter(
-            (row): row is Record<string, unknown> => !!row && typeof row === 'object'
-          )
-          .slice(0, 5)
-          .map((row) => ({
-            label:
-              typeof row.label === 'string' &&
-              /^(Savings|Checking|Account)( •• \d{4})?$/.test(row.label)
-                ? row.label
-                : null,
-            balance_centavos: hidden ? null : cardAmount(row.balance_centavos),
-          }))
-          .filter((row) => row.label !== null && row.balance_centavos !== null)
-          .map((row) => ({
-            label: row.label as string,
-            balance_centavos: row.balance_centavos as number,
-          }))
-      : [];
-    return { type: 'balance', hidden, accounts };
-  }
-  if (card.type === 'recent_activity') {
-    const items = Array.isArray(card.items)
-      ? card.items
-          .filter(
-            (row): row is Record<string, unknown> => !!row && typeof row === 'object'
-          )
-          .slice(0, 5)
-          .map((row) => ({
-            title: cardText(row.title, CARD_TITLES),
-            masked_counterparty:
-              typeof row.masked_counterparty === 'string' &&
-              /^••\s*\d{4}$/.test(row.masked_counterparty)
-                ? row.masked_counterparty
-                : null,
-            amount_centavos: hidden ? null : cardAmount(row.amount_centavos),
-            direction: (row.direction === 'in' ? 'in' : 'out') as 'in' | 'out',
-            occurred_at:
-              typeof row.occurred_at === 'string' &&
-              Number.isFinite(Date.parse(row.occurred_at))
-                ? row.occurred_at
-                : '',
-          }))
-          .filter((row) => row.title !== null)
-          .map((row) => ({ ...row, title: row.title as string }))
-      : [];
-    return { type: 'recent_activity', hidden, items };
-  }
-  if (card.type === 'monthly_spending') {
-    const categories = Array.isArray(card.categories)
-      ? card.categories
-          .filter(
-            (row): row is Record<string, unknown> => !!row && typeof row === 'object'
-          )
-          .slice(0, 10)
-          .map((row) => ({
-            name: cardText(row.name, CATEGORY_NAMES),
-            amount_centavos: hidden ? null : cardAmount(row.amount_centavos),
-          }))
-          .filter((row) => row.name !== null)
-          .map((row) => ({
-            name: row.name as string,
-            amount_centavos: row.amount_centavos,
-          }))
-      : [];
-    const month =
-      typeof card.month === 'string' && /^\d{4}-\d{2}$/.test(card.month)
-        ? card.month
-        : '';
-    return { type: 'monthly_spending', hidden, month, categories };
-  }
-  if (card.type === 'daily_limit') {
-    return {
-      type: 'daily_limit',
-      hidden,
-      limit_centavos: hidden ? null : cardAmount(card.limit_centavos),
-      remaining_centavos: hidden ? null : cardAmount(card.remaining_centavos),
-    };
-  }
-  return null;
+function normalizeCards(raw: unknown): BantayChatCard[] {
+  if (!Array.isArray(raw)) return [];
+  const cards: BantayChatCard[] = [];
+  raw.slice(0, 8).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const value = entry as Record<string, unknown>;
+    // The server sets hidden when the caller asked to mask amounts. Never pass
+    // raw values from such a card to the app; the server contract drops them.
+    if (value.hidden === true) return;
+
+    if (value.type === 'balance' && Array.isArray(value.accounts)) {
+      const accounts = value.accounts
+        .slice(0, 12)
+        .filter((account): account is Record<string, unknown> =>
+          Boolean(account && typeof account === 'object')
+        )
+        .map((account) => ({
+          label: account.label,
+          balance_centavos: account.balance_centavos,
+        }))
+        .filter(
+          (account): account is BantayChatBalanceAccount =>
+            isSafeText(account.label, 60) && isCentavos(account.balance_centavos)
+        );
+      if (accounts.length) cards.push({ type: 'balance', accounts });
+      return;
+    }
+
+    if (value.type === 'recent_activity' && Array.isArray(value.items)) {
+      const items = value.items
+        .slice(0, 5)
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object')
+        )
+        .map((item) => ({
+          title: item.title,
+          masked_counterparty: item.masked_counterparty,
+          amount_centavos: item.amount_centavos,
+          direction: item.direction,
+          occurred_at: item.occurred_at,
+        }))
+        .filter(
+          (item): item is BantayChatActivityItem =>
+            isSafeText(item.title, 80) &&
+            isSafeText(item.masked_counterparty, 40) &&
+            isCentavos(item.amount_centavos) &&
+            typeof item.direction === 'string' &&
+            (CARD_DIRECTIONS as readonly string[]).includes(item.direction) &&
+            isSafeText(item.occurred_at, 40) &&
+            !Number.isNaN(Date.parse(item.occurred_at))
+        );
+      if (items.length) cards.push({ type: 'recent_activity', items });
+      return;
+    }
+
+    if (value.type === 'monthly_spending' && Array.isArray(value.categories)) {
+      const categories = value.categories
+        .slice(0, 20)
+        .filter((category): category is Record<string, unknown> =>
+          Boolean(category && typeof category === 'object')
+        )
+        .map((category) => ({
+          name: category.name,
+          amount_centavos: category.amount_centavos,
+        }))
+        .filter(
+          (category): category is BantayChatSpendingCategory =>
+            isSafeText(category.name, 60) && isCentavos(category.amount_centavos)
+        );
+      if (isSafeText(value.month, 40) && categories.length) {
+        cards.push({ type: 'monthly_spending', month: value.month, categories });
+      }
+      return;
+    }
+
+    if (
+      value.type === 'daily_limit' &&
+      isCentavos(value.limit_centavos) &&
+      isCentavos(value.remaining_centavos)
+    ) {
+      cards.push({
+        type: 'daily_limit',
+        limit_centavos: value.limit_centavos,
+        remaining_centavos: value.remaining_centavos,
+      });
+    }
+    // Unknown card types are ignored; they are never rendered.
+  });
+  return cards;
 }
 
 /**
@@ -232,65 +362,160 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
     typeof value.quota_remaining === 'number' && Number.isFinite(value.quota_remaining)
       ? Math.max(0, Math.floor(value.quota_remaining))
       : Number.NaN;
-  const cards = Array.isArray(value.cards)
-    ? value.cards
-        .slice(0, 1)
-        .map((card) => normalizeBantayChatCard(card))
-        .filter((card): card is BantayChatCard => card !== null)
-    : [];
-  const detail =
-    typeof value.detail === 'string' && value.detail.length <= 500
-      ? value.detail
-      : undefined;
 
+  const cards = normalizeCards(value.cards);
+  const detail = isSafeText(value.detail, 500) ? value.detail.trim() : undefined;
   return {
     reply: value.reply,
+    ...(detail ? { detail } : {}),
     actions,
     source,
     session_id: value.session_id,
     quota_remaining: quota,
-    cards,
-    ...(detail ? { detail } : {}),
+    ...(cards.length ? { cards } : {}),
   };
 }
 
 /** Classifies transport failures without exposing raw provider/database text. */
 export function classifyBantayChatError(error: unknown): BantayChatFailureReason {
-  const details = (error ?? {}) as { status?: number; message?: string; code?: string };
-  const message = String(details.message || details.code || '').toLowerCase();
+  const details = (error ?? {}) as {
+    status?: number;
+    message?: string;
+    code?: string;
+    error?: string | { message?: string; code?: string };
+  };
+  const nested =
+    typeof details.error === 'object' && details.error !== null ? details.error : {};
+  const nestedMessage = typeof details.error === 'string' ? details.error : '';
+  const message = String(
+    details.message ||
+      nested.message ||
+      nestedMessage ||
+      details.code ||
+      nested.code ||
+      ''
+  ).toLowerCase();
+  const status = details.status;
 
   if (/network|fetch|offline|connection|aborted/.test(message)) return 'offline';
-  if (
-    details.status === 429 ||
-    /rate.?limit|too many requests|per minute/.test(message)
-  ) {
+  if (status === 429 || /rate.?limit|too many requests|per minute/.test(message)) {
     return 'rate_limited';
   }
   if (/daily|quota|limit reached/.test(message)) return 'daily_limit';
   return 'server';
 }
 
+function chatBody(request: BantayChatRequest): Record<string, unknown> | null {
+  const message = normalizeBantayChatMessage(request?.message);
+  if (!message) return null;
+  const body: Record<string, unknown> = { message };
+  if (typeof request?.session_id === 'string' && request.session_id) {
+    body.session_id = request.session_id;
+  }
+  if (typeof request?.hide_balance === 'boolean') {
+    body.hide_balance = request.hide_balance;
+  }
+  return body;
+}
+
+async function invokeChat(
+  transport: BantayChatTransport,
+  body: Record<string, unknown>
+): Promise<BantayChatResult> {
+  try {
+    const { data, error } = await transport.invoke('bantay-chat', { body });
+    if (error) return { ok: false, reason: classifyBantayChatError(error) };
+    const response = normalizeBantayChatResponse(data);
+    return response ? { ok: true, data: response } : { ok: false, reason: 'server' };
+  } catch (error) {
+    return { ok: false, reason: classifyBantayChatError(error) };
+  }
+}
+
 export function createBantayChatClient(transport: BantayChatTransport): BantayChatClient {
   return {
-    async send(request: BantayChatRequest): Promise<BantayChatResult> {
-      const message = normalizeBantayChatMessage(request?.message);
-      if (!message) return { ok: false, reason: 'invalid' };
+    send(request: BantayChatRequest): Promise<BantayChatResult> {
+      const body = chatBody(request);
+      return body
+        ? invokeChat(transport, body)
+        : Promise.resolve({ ok: false, reason: 'invalid' });
+    },
 
-      const body: Record<string, unknown> = { message };
-      if (typeof request?.session_id === 'string' && request.session_id) {
-        body.session_id = request.session_id;
+    async sendStreaming(
+      request: BantayChatRequest,
+      onStep?: (step: BantayChatStepId) => void
+    ): Promise<BantayChatStreamResult> {
+      const body = chatBody(request);
+      if (!body) return { ok: false, reason: 'invalid', steps: [] };
+
+      // Older transports keep the non-streaming path and report no steps.
+      if (!transport.stream) {
+        const result = await invokeChat(transport, body);
+        return result.ok ? { ...result, steps: [] } : { ...result, steps: [] };
       }
-      if (typeof request?.hide_balance === 'boolean') {
-        body.hide_balance = request.hide_balance;
+
+      let stream: BantayChatStreamResponse;
+      try {
+        stream = await transport.stream('bantay-chat', {
+          body,
+          headers: { Accept: 'text/event-stream' },
+        });
+      } catch (error) {
+        return { ok: false, reason: classifyBantayChatError(error), steps: [] };
+      }
+      if (!stream.ok) {
+        const errorDetails =
+          stream.error && typeof stream.error === 'object'
+            ? (stream.error as Record<string, unknown>)
+            : {};
+        const reason = classifyBantayChatError({
+          ...errorDetails,
+          status: stream.status,
+        });
+        return { ok: false, reason, steps: [] };
+      }
+
+      const steps: BantayChatStepId[] = [];
+      const recordStep = (step: BantayChatStepId) => {
+        if (steps[steps.length - 1] === step) return;
+        steps.push(step);
+        onStep?.(step);
+      };
+
+      const isSse =
+        Boolean(stream.chunks) &&
+        (stream.contentType ?? '').includes('text/event-stream');
+      if (!isSse) {
+        // Old JSON response: keep working and surface no progress steps.
+        const text =
+          stream.json ?? (stream.chunks ? await collectChunks(stream.chunks) : '');
+        const response = normalizeBantayChatResponse(safeJson(text));
+        return response
+          ? { ok: true, data: response, steps: [] }
+          : { ok: false, reason: 'server', steps: [] };
       }
 
       try {
-        const { data, error } = await transport.invoke('bantay-chat', { body });
-        if (error) return { ok: false, reason: classifyBantayChatError(error) };
-        const response = normalizeBantayChatResponse(data);
-        return response ? { ok: true, data: response } : { ok: false, reason: 'server' };
+        for await (const event of parseSseEvents(stream.chunks!)) {
+          if (event.event === 'step') {
+            const step = normalizeBantayChatStep(safeJson(event.data));
+            if (step) recordStep(step);
+          } else if (event.event === 'answer') {
+            const response = normalizeBantayChatResponse(safeJson(event.data));
+            return response
+              ? { ok: true, data: response, steps }
+              : { ok: false, reason: 'server', steps };
+          } else if (event.event === 'error') {
+            const reason = classifyBantayChatError({
+              ...((safeJson(event.data) as Record<string, unknown>) ?? {}),
+              status: stream.status,
+            });
+            return { ok: false, reason, steps };
+          }
+        }
+        return { ok: false, reason: 'server', steps };
       } catch (error) {
-        return { ok: false, reason: classifyBantayChatError(error) };
+        return { ok: false, reason: classifyBantayChatError(error), steps };
       }
     },
 

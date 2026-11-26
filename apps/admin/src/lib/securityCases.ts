@@ -140,11 +140,29 @@ export function isProtectiveLockCase(detail: SecurityCaseDetail): boolean {
   return detail.events.some((event) => event.kind === 'protective_lock');
 }
 
+/** Returns true if the account has been unlocked (account_unlocked event exists). */
+export function isAccountUnlocked(detail: SecurityCaseDetail): boolean {
+  return detail.events.some((event) => event.kind === 'account_unlocked');
+}
+
+/** Get the unlock event if it exists. */
+export function getUnlockEvent(detail: SecurityCaseDetail): SecurityCaseEvent | null {
+  return detail.events.find((event) => event.kind === 'account_unlocked') || null;
+}
+
 /** Badge label for protective lock cases shown in the list and detail views. */
 export const PROTECTIVE_LOCK_BADGE = 'Frozen by Bantay';
 
+/** Badge label for previously protective-locked cases that are now unlocked. */
+export const PROTECTIVE_UNLOCK_BADGE = 'Was frozen by Bantay';
+
 export function protectiveLockBadgeVariant(): 'danger' | 'warning' | 'info' | 'neutral' {
   return 'danger';
+}
+
+export function protectiveUnlockBadgeVariant():
+  'danger' | 'warning' | 'info' | 'neutral' {
+  return 'neutral';
 }
 
 const SIGNAL_LABELS: Record<string, string> = {

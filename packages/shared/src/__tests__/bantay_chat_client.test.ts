@@ -1,12 +1,31 @@
 import {
   BANTAY_CHAT_ACTION_IDS,
   BANTAY_CHAT_MAX_MESSAGE_LENGTH,
+  BANTAY_CHAT_STEP_IDS,
   classifyBantayChatError,
   createBantayChatClient,
   normalizeBantayChatMessage,
   normalizeBantayChatResponse,
   type BantayChatTransport,
 } from '../bantay/chat';
+
+const ANSWER = {
+  reply: 'Open Bantay to review your security.',
+  actions: ['open_bantay'],
+  source: 'ai',
+  session_id: 'session-1',
+  quota_remaining: 29,
+};
+const NORMALIZED_ANSWER = {
+  reply: ANSWER.reply,
+  actions: ['open_bantay'],
+  source: 'ai',
+  session_id: 'session-1',
+  quota_remaining: 29,
+};
+
+const sse = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 type TransportResult = { data: unknown; error: unknown | null };
 
@@ -35,6 +54,33 @@ function makeTransport(overrides: Partial<BantayChatTransport> = {}) {
   return { invoke, rpc, transport: { invoke, rpc, ...overrides } };
 }
 
+function makeStreamTransport(
+  raw: string,
+  options: { contentType?: string; status?: number } = {}
+) {
+  const base = makeTransport();
+  const stream = jest.fn(
+    async (
+      _name: string,
+      _options: { body: Record<string, unknown>; headers: Record<string, string> }
+    ) => {
+      async function* chunks(): AsyncGenerator<string> {
+        // Deliberately split inside lines to exercise incremental parsing.
+        for (let index = 0; index < raw.length; index += 17) {
+          yield raw.slice(index, index + 17);
+        }
+      }
+      return {
+        ok: true,
+        status: options.status,
+        contentType: options.contentType ?? 'text/event-stream',
+        chunks: chunks(),
+      };
+    }
+  );
+  return { stream, transport: { ...base.transport, stream } };
+}
+
 describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
   it('sends only the frozen request fields and returns a normalised response', async () => {
     const { invoke, transport } = makeTransport();
@@ -57,7 +103,6 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
         source: 'ai',
         session_id: 'session-1',
         quota_remaining: 29,
-        cards: [],
       },
     });
   });
@@ -103,9 +148,9 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
         },
       ],
     });
-    expect(response?.cards).toEqual([
-      { type: 'recent_activity', hidden: false, items: [] },
-    ]);
+    // The merged contract drops hidden cards and cards with no valid rows, so
+    // neither tampered card can reach the app. Detail is server-owned and safe.
+    expect(response?.cards).toBeUndefined();
     expect(response?.detail).toBe('Curated detail.');
   });
 
@@ -148,11 +193,22 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
       source: 'fallback',
       session_id: 's',
       quota_remaining: 0,
-      cards: [],
     });
     expect(normalizeBantayChatResponse({ reply: '', session_id: 's' })).toBeNull();
     expect(BANTAY_CHAT_ACTION_IDS).toHaveLength(7);
     expect(normalizeBantayChatMessage('ok')).toBe('ok');
+  });
+
+  it('keeps optional safe detail for Show more and drops unsafe detail', () => {
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, detail: '• Approve in the money flow.' })
+    ).toEqual({ ...NORMALIZED_ANSWER, detail: '• Approve in the money flow.' });
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, detail: 'secret\u0000detail' })
+    ).toEqual(NORMALIZED_ANSWER);
+    expect(normalizeBantayChatResponse({ ...ANSWER, detail: 42 })).toEqual(
+      NORMALIZED_ANSWER
+    );
   });
 
   it('maps transport failures to safe failure reasons without raw text', async () => {
@@ -186,5 +242,185 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'permission denied' } });
     expect(await client.clear('session-1')).toBe(false);
     expect(await client.clear('')).toBe(false);
+  });
+});
+
+describe('Phase 8 · Stage 8Q — Bantay chat SSE progress', () => {
+  it('reports only allow-listed step ids and ignores unknown ids or payload extras', async () => {
+    const raw =
+      sse('step', { step: 'reading_alerts', prompt: 'secret prompt', amount: 99999 }) +
+      sse('step', { step: 'unknown_step' }) +
+      sse('step', { step: 'checking_guide', guide: 'secret guide text' }) +
+      sse('step', { step: 'writing', model: 'secret-model' }) +
+      sse('answer', ANSWER);
+    const { stream, transport } = makeStreamTransport(raw);
+    const onStep = jest.fn();
+
+    const result = await createBantayChatClient(transport).sendStreaming(
+      { message: '  What did I spend? ', session_id: 'session-1' },
+      onStep
+    );
+
+    expect(stream).toHaveBeenCalledWith('bantay-chat', {
+      body: { message: 'What did I spend?', session_id: 'session-1' },
+      headers: { Accept: 'text/event-stream' },
+    });
+    expect(onStep.mock.calls.map(([step]) => step)).toEqual([
+      'reading_alerts',
+      'checking_guide',
+      'writing',
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      data: NORMALIZED_ANSWER,
+      steps: ['reading_alerts', 'checking_guide', 'writing'],
+    });
+    expect(JSON.stringify(result)).not.toContain('secret');
+    expect(JSON.stringify(onStep.mock.calls)).not.toContain('99999');
+  });
+
+  it('keeps steps seen before an error event and maps the error safely', async () => {
+    const raw =
+      sse('step', { step: 'reading_alerts' }) +
+      sse('error', { error: { message: 'rate limit reached' } });
+    const { transport } = makeStreamTransport(raw, { status: 429 });
+    const client = createBantayChatClient(transport);
+
+    expect(await client.sendStreaming({ message: 'Hello' })).toEqual({
+      ok: false,
+      reason: 'rate_limited',
+      steps: ['reading_alerts'],
+    });
+  });
+
+  it('keeps old non-streaming JSON responses working with no steps', async () => {
+    const { transport } = makeStreamTransport(JSON.stringify(ANSWER), {
+      contentType: 'application/json',
+    });
+    const client = createBantayChatClient(transport);
+
+    expect(await client.sendStreaming({ message: 'Hello' })).toEqual({
+      ok: true,
+      data: NORMALIZED_ANSWER,
+      steps: [],
+    });
+  });
+
+  it('accepts the account-lookup step ids and ignores unknown ids', async () => {
+    const raw =
+      sse('step', { step: 'checking_balance' }) +
+      sse('step', { step: 'unknown' }) +
+      sse('step', { step: 'checking_activity' }) +
+      sse('answer', ANSWER);
+    const { transport } = makeStreamTransport(raw);
+    const onStep = jest.fn();
+
+    const result = await createBantayChatClient(transport).sendStreaming(
+      { message: 'Hello' },
+      onStep
+    );
+
+    expect(BANTAY_CHAT_STEP_IDS).toEqual([
+      'reading_alerts',
+      'checking_guide',
+      'writing',
+      'checking_activity',
+      'checking_spending',
+      'checking_limits',
+      'checking_balance',
+    ]);
+    expect(onStep.mock.calls.map(([step]) => step)).toEqual([
+      'checking_balance',
+      'checking_activity',
+    ]);
+    expect(result.steps).toEqual(['checking_balance', 'checking_activity']);
+  });
+
+  it('normalises exact server cards and drops unknown card types', () => {
+    const response = normalizeBantayChatResponse({
+      reply: ANSWER.reply,
+      session_id: 'session-1',
+      cards: [
+        {
+          type: 'balance',
+          accounts: [{ label: 'Savings •• 5769', balance_centavos: 987654 }],
+        },
+        {
+          type: 'daily_limit',
+          limit_centavos: 500000,
+          remaining_centavos: 275000,
+        },
+        { type: 'mystery_card', secret: 'never rendered' },
+      ],
+    });
+
+    expect(response?.cards).toEqual([
+      {
+        type: 'balance',
+        accounts: [{ label: 'Savings •• 5769', balance_centavos: 987654 }],
+      },
+      {
+        type: 'daily_limit',
+        limit_centavos: 500000,
+        remaining_centavos: 275000,
+      },
+    ]);
+    expect(
+      normalizeBantayChatResponse({ reply: 'Hi', session_id: 's' })?.cards
+    ).toBeUndefined();
+  });
+
+  it('accepts deployed server card spellings and drops a server-hidden card', () => {
+    const response = normalizeBantayChatResponse({
+      reply: ANSWER.reply,
+      session_id: 'session-1',
+      cards: [
+        {
+          type: 'recent_activity',
+          hidden: false,
+          items: [
+            {
+              title: 'Received from',
+              masked_counterparty: '•• 1234',
+              amount_centavos: 100,
+              direction: 'in',
+              occurred_at: '2026-11-25T10:30:00Z',
+            },
+          ],
+        },
+        {
+          type: 'balance',
+          hidden: true,
+          accounts: [{ label: 'Savings', balance_centavos: 999999 }],
+        },
+      ],
+    });
+    expect(response?.cards).toEqual([
+      {
+        type: 'recent_activity',
+        items: [
+          {
+            title: 'Received from',
+            masked_counterparty: '•• 1234',
+            amount_centavos: 100,
+            direction: 'in',
+            occurred_at: '2026-11-25T10:30:00Z',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('falls back to invoke when the transport has no stream method', async () => {
+    const { invoke, transport } = makeTransport();
+    const result = await createBantayChatClient(transport).sendStreaming({
+      message: 'Hello',
+    });
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: true, data: NORMALIZED_ANSWER, steps: [] });
+    expect(
+      await createBantayChatClient(transport).sendStreaming({ message: ' ' })
+    ).toEqual({ ok: false, reason: 'invalid', steps: [] });
   });
 });

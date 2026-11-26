@@ -13,29 +13,69 @@
 
 create extension if not exists pgcrypto;
 
--- Server-side key material. On a hosted Supabase project this prefers a Vault
--- secret named "phase9_cards_key"; the generated database GUC is the fallback
--- used by local PGlite runs and by seeding. The key protects fake values only.
-do $$
+-- Server-side key material. On a hosted Supabase project the named Vault secret
+-- "phase9_cards_key" is authoritative: the definer helpers read it directly,
+-- no client-readable GUC contains it, and a missing/unwritable Vault secret
+-- fails closed. Vault views are revoked from client roles. Where Vault is
+-- genuinely absent (local PGlite), a generated database GUC is the documented
+-- fallback. The key protects fake values only.
+create or replace function public._phase9_cards_init_key()
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
 declare
   v_key text;
 begin
-  v_key := nullif(current_setting('app.cards_encryption_key', true), '');
-  if coalesce(v_key, '') = '' then
-    v_key := md5(gen_random_uuid()::text || gen_random_uuid()::text || clock_timestamp()::text);
-    perform set_config('app.cards_encryption_key', v_key, false);
-    execute format('alter database %I set app.cards_encryption_key = %L', current_database(), v_key);
+  if to_regclass('vault.decrypted_secrets') is not null then
+    execute 'revoke all on vault.decrypted_secrets from public, anon, authenticated, service_role';
   end if;
+  if to_regclass('vault.secrets') is not null then
+    execute 'revoke all on vault.secrets from public, anon, authenticated, service_role';
+  end if;
+
   if to_regclass('vault.decrypted_secrets') is not null then
     begin
       execute 'select decrypted_secret from vault.decrypted_secrets where name = $1 order by created_at desc limit 1'
         into v_key using 'phase9_cards_key';
     exception when others then
-      v_key := nullif(current_setting('app.cards_encryption_key', true), '');
+      v_key := null;
     end;
+    if coalesce(v_key, '') = '' then
+      v_key := md5(gen_random_uuid()::text || gen_random_uuid()::text || clock_timestamp()::text);
+      begin
+        execute 'select vault.create_secret($1,$2,$3)'
+          using v_key, 'phase9_cards_key', 'Phase 9 fake-card encryption key';
+      exception when others then
+        raise exception 'PHASE9_CARDS_VAULT_SECRET_UNAVAILABLE';
+      end;
+    end if;
+    -- Clear both the session and persisted GUC so no client role can read the
+    -- key through current_setting() or pg_db_role_setting.
+    perform set_config('app.cards_encryption_key', '', false);
+    begin
+      execute format('alter database %I reset app.cards_encryption_key', current_database());
+    exception when others then
+      null;
+    end;
+    return;
   end if;
+
+  v_key := nullif(current_setting('app.cards_encryption_key', true), '');
+  if coalesce(v_key, '') = '' then
+    v_key := md5(gen_random_uuid()::text || gen_random_uuid()::text || clock_timestamp()::text);
+  end if;
+  perform set_config('app.cards_encryption_key', v_key, false);
+  begin
+    execute format('alter database %I set app.cards_encryption_key = %L', current_database(), v_key);
+  exception when others then
+    null;
+  end;
 end;
 $$;
+
+select public._phase9_cards_init_key();
 
 -- ---------------------------------------------------------------------------
 -- Tables
@@ -159,15 +199,22 @@ as $$
 declare
   v_key text;
 begin
-  v_key := nullif(current_setting('app.cards_encryption_key', true), '');
-  if v_key is null and to_regclass('vault.decrypted_secrets') is not null then
+  -- Vault is authoritative whenever it exists, even if a stale GUC is set.
+  -- A missing Vault secret fails closed; the GUC is only a no-Vault fallback.
+  if to_regclass('vault.decrypted_secrets') is not null then
     begin
       execute 'select decrypted_secret from vault.decrypted_secrets where name = $1 order by created_at desc limit 1'
         into v_key using 'phase9_cards_key';
     exception when others then
       v_key := null;
     end;
+    if coalesce(v_key, '') = '' then
+      raise exception 'PHASE9_CARDS_KEY_MISSING';
+    end if;
+    return v_key;
   end if;
+
+  v_key := nullif(current_setting('app.cards_encryption_key', true), '');
   if coalesce(v_key, '') = '' then
     raise exception 'PHASE9_CARDS_KEY_MISSING';
   end if;
@@ -388,6 +435,7 @@ create trigger trg_phase9_cards_check_linked_account
   before insert or update of linked_account_id, user_id on public.digital_debit_cards
   for each row execute function public._phase9_cards_check_linked_account();
 
+revoke all on function public._phase9_cards_init_key() from public, anon, authenticated, service_role;
 revoke all on function public._phase9_cards_key() from public, anon, authenticated, service_role;
 revoke all on function public._phase9_cards_encrypt(text) from public, anon, authenticated, service_role;
 revoke all on function public._phase9_cards_decrypt(bytea) from public, anon, authenticated, service_role;
@@ -989,23 +1037,26 @@ begin
     return new;
   end if;
 
-  select cc.* into v_card
-  from public.credit_cards cc
-  where cc.biller_id = new.biller_id;
-  if not found then
+  -- Derive the owner from the paying account first. The demo biller is shared
+  -- by every customer, so biller_id alone must never identify a card.
+  select a.user_id into strict v_payer_owner
+  from public.accounts a
+  where a.id = new.payer_account;
+
+  begin
+    select cc.* into strict v_card
+    from public.credit_cards cc
+    where cc.user_id = v_payer_owner and cc.biller_id = new.biller_id;
+  exception when no_data_found then
+    -- Not a card biller for this payer; the normal bill-pay rules apply.
     return new;
-  end if;
+  end;
 
   select s.* into v_statement
   from public.credit_card_statements s
-  where s.user_id = v_card.user_id and s.payment_reference = new.biller_reference;
+  where s.user_id = v_payer_owner and s.payment_reference = new.biller_reference;
   if not found then
     raise exception 'Card statement not found for this reference';
-  end if;
-
-  select user_id into v_payer_owner from public.accounts where id = new.payer_account;
-  if v_payer_owner is distinct from v_card.user_id then
-    raise exception 'Card payment must come from the statement owner''s account';
   end if;
 
   select account_id into v_biller_account from public.billers where id = new.biller_id;

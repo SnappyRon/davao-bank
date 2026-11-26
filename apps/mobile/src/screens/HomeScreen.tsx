@@ -24,6 +24,7 @@ import {
   User,
   LayoutGrid,
   ShieldAlert,
+  CreditCard,
 } from 'lucide-react-native';
 import {
   colors,
@@ -35,6 +36,7 @@ import {
   fetchAccountBalances,
   fetchTransactionHistory,
   fetchHealthCheck,
+  fetchMyCards,
   type Profile,
   type AccountBalance,
   type TransactionHistoryItem,
@@ -157,6 +159,8 @@ export function HomeScreen({
   const [upcomingSchedules, setUpcomingSchedules] = useState<ScheduledPayment[]>([]);
   const [billReminders, setBillReminders] = useState<BillReminder[]>([]);
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
+  // Only the masked last 4 is kept on Home; card details stay on the Cards screen.
+  const [debitCardLast4, setDebitCardLast4] = useState<string | null>(null);
 
   // Dev health check
   const [health, setHealth] = useState<HealthCheck | null>(null);
@@ -226,6 +230,21 @@ export function HomeScreen({
         setAccountsError(toUserMessage(err, 'load'));
         setTransactionsError(toUserMessage(err, 'load'));
         return;
+      }
+
+      // Cards are a discoverability shortcut, not part of the balance load.
+      // An unavailable backend simply leaves the row with its generic copy.
+      try {
+        const cardsRes = await fetchMyCards(supabase);
+        if (isCurrent()) {
+          setDebitCardLast4(
+            cardsRes.error
+              ? null
+              : (cardsRes.data?.debit_cards?.[0]?.masked_last4 ?? null)
+          );
+        }
+      } catch {
+        if (isCurrent()) setDebitCardLast4(null);
       }
 
       try {
@@ -395,6 +414,39 @@ export function HomeScreen({
           onRetry={retryLoad}
           onPressCard={() => navigation.navigate('MyAccounts')}
         />
+
+        {/* Phase 9 discoverability: a compact card shortcut above the grid. */}
+        <Pressable
+          style={styles.myCardsRow}
+          onPress={() => navigation.navigate('Cards')}
+          feedbackType="highlight"
+          accessibilityRole="button"
+          accessibilityLabel={
+            debitCardLast4
+              ? `My cards, debit ending ${debitCardLast4}`
+              : 'My cards, debit and credit cards'
+          }
+          testID="home-my-cards-row"
+        >
+          <View style={styles.myCardsIconBox}>
+            <CreditCard size={TILE_ICON_SIZE} color={colors.blueText} />
+          </View>
+          <View style={styles.myCardsText}>
+            <Text variant="bodyStrong" color={colors.ink} maxFontSizeMultiplier={1.4}>
+              My cards
+            </Text>
+            <Text
+              variant="caption"
+              color={colors.textSecondary}
+              maxFontSizeMultiplier={1.4}
+            >
+              {debitCardLast4
+                ? `Debit •• ${debitCardLast4}`
+                : 'Cards, controls and statements'}
+            </Text>
+          </View>
+          <ChevronRight size={TILE_ICON_SIZE} color={colors.textMuted} />
+        </Pressable>
 
         {/* A protective freeze replaces the calm row with one unmistakable banner. */}
         {isFrozen ? (
@@ -676,6 +728,30 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  myCardsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: LIST_ROW_MIN_HEIGHT,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.base,
+  },
+  myCardsIconBox: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: radius.pill,
+    backgroundColor: colors.tintBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myCardsText: {
+    flex: 1,
+    gap: spacing.xs,
   },
   freezeBanner: {
     gap: spacing.sm,

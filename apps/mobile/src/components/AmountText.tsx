@@ -20,6 +20,7 @@ export interface AmountTextProps {
   showSign?: boolean;
   /** Caps text scaling on amounts (spec 7B.6: 1.4). */
   maxFontSizeMultiplier?: number;
+  hiddenText?: string;
 }
 
 export function AmountText({
@@ -31,6 +32,7 @@ export function AmountText({
   style,
   showSign = true,
   maxFontSizeMultiplier = 1.4,
+  hiddenText = '₱••••••',
 }: AmountTextProps) {
   const reduceMotion = useReducedMotion();
   const opacity = useSharedValue(1);
@@ -81,7 +83,7 @@ export function AmountText({
           accessibilityLabel="Amount hidden"
           maxFontSizeMultiplier={maxFontSizeMultiplier}
         >
-          ₱••••••
+          {hiddenText}
         </Text>
       </Animated.View>
     );

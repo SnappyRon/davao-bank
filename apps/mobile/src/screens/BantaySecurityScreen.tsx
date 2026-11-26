@@ -853,7 +853,7 @@ export function BantaySecurityScreen() {
                         </View>
 
                         {event.status === 'open' ? (
-                          <View style={styles.eventActions}>
+                          <View style={styles.eventActions} testID="bantay-event-actions">
                             <Button
                               title="This was me"
                               variant="secondary"
@@ -864,10 +864,10 @@ export function BantaySecurityScreen() {
                               style={styles.eventBtn}
                             />
                             <Button
-                              title="Not me"
+                              title="Not me — lock account"
                               variant="destructive"
                               onPress={() => handleReportNotMe(event)}
-                              accessibilityLabel={`Not me, ${title}`}
+                              accessibilityLabel={`Not me — lock account, ${title}`}
                               style={styles.eventBtn}
                             />
                           </View>
@@ -1099,13 +1099,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.xs,
   },
+  // Stacked by default: a row lets Button's full width push the destructive
+  // action off narrow screens, especially with 1.4x text. Both buttons stay
+  // equal width, inside the card padding, with a 12 pt gap.
   eventActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
+    flexDirection: 'column',
+    gap: spacing.md,
     paddingTop: spacing.xs,
-    paddingLeft: LIST_ICON_SIZE + spacing.md,
   },
   eventBtn: {
-    minHeight: 36,
+    minHeight: 44,
   },
 });
