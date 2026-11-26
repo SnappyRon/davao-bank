@@ -31,6 +31,27 @@ describe('FeatureScreen single back guard', () => {
     jest.clearAllMocks();
   });
 
+  describe('keyboard-safe body and sticky footer', () => {
+    it('uses interactive dismissal and handled taps for every FeatureScreen footer', async () => {
+      await render(
+        <FeatureScreen
+          title="Cash Out"
+          onBack={jest.fn()}
+          scrollViewTestID="feature-body"
+          footerTestID="feature-footer"
+          footer={<Text>Continue</Text>}
+        >
+          <Text>body</Text>
+        </FeatureScreen>
+      );
+
+      const body = screen.getByTestId('feature-body');
+      expect(body.props.keyboardDismissMode).toBe('interactive');
+      expect(body.props.keyboardShouldPersistTaps).toBe('handled');
+      expect(screen.getByTestId('feature-footer')).toBeTruthy();
+    });
+  });
+
   describe('modal path (onBack passed)', () => {
     it('never enables usePreventRemove, so the host tab is not blocked', async () => {
       await render(

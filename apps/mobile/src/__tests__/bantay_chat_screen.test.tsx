@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Keyboard, Platform, StyleSheet } from 'react-native';
 import {
   act,
   fireEvent,
@@ -230,7 +230,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(screen.getByTestId('bantay-chat-input-slot')).toBeTruthy();
   });
 
-  it('reserves the measured footer height plus the safe-area inset', async () => {
+  it('reserves the measured footer height when the keyboard is hidden', async () => {
     await render(<BantayChatScreen />);
     const footer = screen.getByTestId('bantay-chat-footer');
     await fireEvent(footer, 'layout', {
@@ -241,6 +241,53 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
       paddingBottom: 184,
     });
+    expect(scroll.props.keyboardDismissMode).toBe('interactive');
+    expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
+  });
+
+  it('adds the keyboard height to list clearance and drops footer safe-area padding', async () => {
+    type KeyboardListener = (event: { endCoordinates: { height: number } }) => void;
+    const listeners = new Map<string, KeyboardListener[]>();
+    const addListener = jest.spyOn(Keyboard, 'addListener');
+    addListener.mockImplementation(((...args: unknown[]) => {
+      const [event, listener] = args as [string, KeyboardListener];
+      const current = listeners.get(event) ?? [];
+      current.push(listener);
+      listeners.set(event, current);
+      return {
+        remove: () => {
+          listeners.set(
+            event,
+            (listeners.get(event) ?? []).filter((item) => item !== listener)
+          );
+        },
+      };
+    }) as never);
+
+    try {
+      await render(<BantayChatScreen />);
+      const footer = screen.getByTestId('bantay-chat-footer');
+      await fireEvent(footer, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 184 } },
+      });
+
+      const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+      await act(async () => {
+        (listeners.get(showEvent) ?? []).forEach((listener) =>
+          listener({ endCoordinates: { height: 336 } })
+        );
+      });
+
+      const scroll = screen.getByTestId('bantay-chat-scroll');
+      expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
+        paddingBottom: 184 + 336,
+      });
+      expect(StyleSheet.flatten(footer.props.style)).toMatchObject({
+        paddingBottom: 0,
+      });
+    } finally {
+      addListener.mockRestore();
+    }
   });
 
   it('offers a New message pill when a reply arrives while scrolled up', async () => {
@@ -314,14 +361,17 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       );
     });
     await waitFor(() =>
-      expect(screen.getByTestId('bantay-chat-answer').props.accessibilityLabel).toContain(
-        `Bantay says: Open Bantay and tap Lock my account. ${CHAT_SOURCE_CAPTION} Open Bantay, button`
+      expect(screen.getByTestId('bantay-chat-answer-text').props.accessibilityLabel).toBe(
+        'Bantay says: Open Bantay and tap Lock my account.'
       )
     );
+    expect(
+      screen.getByRole('button', { name: CHAT_ACTION_LABELS.open_bantay })
+    ).toBeTruthy();
     expect(screen.queryByTestId('bantay-chat-activity')).toBeNull();
     const caption = screen.getByText(CHAT_SOURCE_CAPTION);
-    expect(caption.props.accessible).toBeUndefined();
-    expect(caption.parent?.props.accessible).toBe(false);
+    expect(caption.parent?.props.accessible).toBe(true);
+    expect(caption.parent?.props.accessibilityLabel).toBe(CHAT_SOURCE_CAPTION);
     expect(screen.getAllByText(CHAT_SOURCE_CAPTION)).toHaveLength(1);
     expect(screen.queryByText(CHAT_ALERTS_SOURCE_TAG)).toBeNull();
     expect(screen.queryByTestId('bantay-chat-checked')).toBeNull();
@@ -367,7 +417,9 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
 
-    expect(await screen.findByLabelText(/Show more, collapsed/)).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: CHAT_SHOW_MORE_LABEL })
+    ).toBeTruthy();
     expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
     const toggle = screen.getByTestId('bantay-chat-show-more');
     expect(toggle.parent?.props.testID).toBe('bantay-chat-answer');
@@ -384,7 +436,11 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     const childTestIds = children
       .map((child) => child.props?.testID ?? null)
       .filter(Boolean);
-    expect(childTestIds).toEqual(['bantay-chat-show-more', 'bantay-chat-actions']);
+    expect(childTestIds).toEqual([
+      'bantay-chat-answer-text',
+      'bantay-chat-show-more',
+      'bantay-chat-actions',
+    ]);
     expect(screen.getByTestId('bantay-chat-actions').parent?.props.testID).toBe(
       'bantay-chat-answer'
     );
@@ -400,6 +456,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       .map((child) => child.props?.testID ?? null)
       .filter(Boolean);
     expect(expandedIds).toEqual([
+      'bantay-chat-answer-text',
       'bantay-chat-show-more',
       'bantay-chat-detail',
       'bantay-chat-actions',
@@ -410,12 +467,55 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: CHAT_SHOW_LESS_LABEL })).toBeTruthy();
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: true });
-    expect(bubble.props.accessibilityLabel).toContain('Show less, expanded');
+    expect(screen.getByTestId('bantay-chat-detail').props.accessibilityLabel).toContain(
+      'More details. Approve in the money flow.'
+    );
 
     await fireEvent.press(toggle);
     expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
     expect(screen.getByRole('button', { name: CHAT_SHOW_MORE_LABEL })).toBeTruthy();
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
+  });
+
+  it('exposes the assistant bubble as ordered stops instead of one accessible group', async () => {
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult(
+        {
+          reply: "Here's your balance and recent activity.",
+          source: 'article',
+          cards: ACCOUNT_CARDS,
+          actions: ['open_activity'],
+        },
+        ['reading_alerts', 'checking_balance']
+      )
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
+    );
+
+    const bubble = await screen.findByTestId('bantay-chat-answer');
+    expect(bubble.props.accessible).toBe(false);
+    expect(bubble.props.accessibilityLabel).toBeUndefined();
+    expect(screen.getByTestId('bantay-chat-answer-text').props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: "Bantay says: Here's your balance and recent activity.",
+    });
+    expect(screen.getByLabelText(/^Balance\. Savings •• 5769/)).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        /^Recent activity\. Transfer to •• 1234, outgoing 2,500 pesos/
+      )
+    ).toBeTruthy();
+    expect(screen.getByLabelText(CHAT_CARD_SOURCE_TAG)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: CHAT_ACTION_LABELS.open_activity })
+    ).toBeTruthy();
+    expect(screen.getByTestId('bantay-chat-time').props.accessibilityLabel).toMatch(
+      /Today at /
+    );
   });
 
   it('uses exactly one source tag with card priority and puts it below the card', async () => {
@@ -510,9 +610,9 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       await screen.findAllByText(/You've reached today's chat limit\./)
     ).toHaveLength(2);
     expect(screen.getByTestId('bantay-chat-limit')).toBeTruthy();
-    expect(screen.getByTestId('bantay-chat-answer').props.accessibilityLabel).toContain(
-      CHAT_DAILY_LIMIT_COPY
-    );
+    expect(
+      screen.getByTestId('bantay-chat-answer-text').props.accessibilityLabel
+    ).toContain(CHAT_DAILY_LIMIT_COPY);
     expect(screen.queryByLabelText(CHAT_MESSAGE_LABEL)).toBeNull();
     expect(sendButton().props.accessibilityState).toEqual({ disabled: true });
     expect(
@@ -539,9 +639,9 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(
       await screen.findAllByText(/You've reached the chat limit for this minute\./)
     ).toHaveLength(2);
-    expect(screen.getByTestId('bantay-chat-answer').props.accessibilityLabel).toContain(
-      CHAT_MINUTE_LIMIT_COPY
-    );
+    expect(
+      screen.getByTestId('bantay-chat-answer-text').props.accessibilityLabel
+    ).toContain(CHAT_MINUTE_LIMIT_COPY);
     expect(screen.getByTestId('bantay-chat-limit')).toBeTruthy();
     expect(sendButton().props.accessibilityState).toEqual({ disabled: true });
     expect(
@@ -852,9 +952,9 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       expect(screen.getAllByTestId('bantay-chat-answer')).toHaveLength(2)
     );
     expect(screen.getAllByTestId('bantay-chat-time')).toHaveLength(1);
-    expect(
-      screen.getAllByTestId('bantay-chat-answer')[1].props.accessibilityLabel
-    ).toContain('Today at ');
+    expect(screen.getByTestId('bantay-chat-time').props.accessibilityLabel).toContain(
+      'Today at '
+    );
   });
 
   it('caps the lead at 25 words and never shows Show more without detail', async () => {
