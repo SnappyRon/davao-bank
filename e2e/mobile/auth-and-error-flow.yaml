@@ -1,35 +1,59 @@
 appId: host.exp.Exponent
 ---
-# Davao Bank Mobile E2E Test — Authentication Errors & Insufficient Funds Flow
+# Davao Bank Mobile E2E — Authentication Errors & Insufficient Funds Flow
+#
+# Status: NOT VERIFIED in CI — requires a live Expo Go / simulator session and
+# E2E_PASSWORD (do not run against customer1 while a real authenticator is enrolled).
 
 - launchApp
 
-# 1. Test Wrong Password Rejection
-- tapOn: "Email"
-- inputText: "customer1@davaobank.ph"
-- tapOn: "Password"
-- inputText: "WrongPassword999!"
-- tapOn: "Sign In"
+# Skip first-launch onboarding if shown
+- runFlow:
+    when:
+      visible: 'Skip onboarding'
+    commands:
+      - tapOn: 'Skip onboarding'
+
+# 1. Wrong password rejection (sentence-case error copy)
+- tapOn: 'Email'
+- inputText: 'customer1@davaobank.ph'
+- tapOn: 'Password'
+- inputText: 'WrongPassword999'
+- tapOn: 'Sign in'
 - assertVisible: "That email and password don't match. Try again."
 
 # 2. Sign in with valid credentials
-- tapOn: "Password"
+- tapOn: 'Password'
 - eraseText: 20
-- inputText: "${E2E_PASSWORD}"
-- tapOn: "Sign In"
-- assertVisible: "Available Balance"
+- inputText: '${E2E_PASSWORD}'
+- tapOn: 'Sign in'
+- assertVisible: 'AVAILABLE BALANCE'
 
-# 3. Test Insufficient Funds Validation in Transfer
-- tapOn: "Transfer"
-- tapOn: "Account Number"
-- inputText: "1020000002"
-- tapOn: "Continue"
-- assertVisible: "Transfer · Amount"
-- tapOn: "Amount"
-- inputText: "99999999.00"
-- tapOn: "Review Transfer"
-- assertVisible: "Insufficient funds in selected source account"
+# 3. Insufficient funds validation in Send money (Transfer)
+- tapOn: 'Transfer'
+- assertVisible: 'Send money'
+- runFlow:
+    when:
+      visible: 'Send from'
+    commands:
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn: 'Other account'
+- tapOn: 'Account number'
+- inputText: '1020000002'
+- tapOn: 'Continue'
+- tapOn: 'Amount'
+- inputText: '99999999.00'
+- tapOn: 'Continue'
+- assertVisible: 'Insufficient funds in selected source account'
 
-# 4. Clean up / Back to Home
-- back
-- assertVisible: "Available Balance"
+# 4. Clean up / discard unsaved details back to Home
+- tapOn: 'Back'
+- tapOn: 'Back'
+- runFlow:
+    when:
+      visible: 'Discard changes?'
+    commands:
+      - tapOn: 'Discard'
+- assertVisible: 'AVAILABLE BALANCE'
