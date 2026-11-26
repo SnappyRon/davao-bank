@@ -175,7 +175,8 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
     text: "Here's your limit today. You can change it in Security settings.",
     filipino: 'Narito ang limit mo ngayon. Mababago mo ito sa Security settings.',
     cebuano: 'Ania ang imong limit karon. Mabag-o nimo kini sa Security settings.',
-    textWithoutCard: 'You can see your limit in Bantay.',
+    textWithoutCard:
+      'You can see your limit and how much is left today in Bantay. Chat can explain limits, but cannot show your exact limit here.',
     filipinoWithoutCard: 'Ang pagtaas ng limit ay nalalapat pagkatapos ng 12 oras.',
     cebuanoWithoutCard: 'Ang pagpataas molihok human sa 12 ka oras.',
     detail:
@@ -185,7 +186,8 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
     detailCebuano:
       'Ang pagpaubos molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Dili mausab sa chat ang imong limit.',
     taglish: 'Ania ang imong limit karon. Mabag-o nimo kini sa Security settings.',
-    taglishWithoutCard: 'Makita nimo ang imong limit sa Bantay.',
+    taglishWithoutCard:
+      'Makita nimo ang imong limit ug kung pila pa ang nahabilin karon sa Bantay. Dili kini makatagna sa eksaktong limit dinhi.',
     detailTaglish:
       'Ang pagpaubos molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Dili mausab sa chat ang imong limit.',
   },

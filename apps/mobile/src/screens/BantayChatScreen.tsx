@@ -2,11 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccessibilityInfo,
   Image,
-  ScrollView,
+  Keyboard,
+  Platform,
   StyleSheet,
   useWindowDimensions,
   View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Info, MessageCircle, Send, Trash2 } from 'lucide-react-native';
@@ -50,6 +56,8 @@ import { useConfirmSheet } from '../hooks/useConfirmSheet';
 
 const TEXT_SCALE = 1.4;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
+const BOTTOM_EPSILON = 48;
+const FALLBACK_FOOTER_HEIGHT = size.control + spacing.base * 2;
 
 /** Exact copy from spec §7.2 (and §3.4 for the fallback). */
 export const CHAT_DISCLAIMER =
@@ -80,6 +88,14 @@ export const CHAT_ABOUT_LABEL = 'About this chat';
 export const CHAT_SHOW_MORE_LABEL = 'Show more';
 export const CHAT_SHOW_LESS_LABEL = 'Show less';
 export const CHAT_TRY_AGAIN_LABEL = 'Try again';
+export const CHAT_NEW_MESSAGE_LABEL = 'New message ↓';
+export const CHAT_MINUTE_RETRY_READY_COPY = 'You can send again.';
+export const CHAT_MINUTE_WINDOW_MS = 60 * 1000;
+
+export function formatBantayChatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+}
 
 /** The only place progress ids become human words (captain contract §8Q). */
 export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
@@ -92,40 +108,13 @@ export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
   checking_balance: 'Getting your balance…',
 };
 
-const CHAT_FIXED_QUESTIONS = [
+/** Curated welcome questions from the frozen §7.2 set, in spec order. */
+export const CHAT_WELCOME_QUESTIONS: readonly string[] = [
   'Why was my payment checked?',
   "What's my daily limit?",
-  'Is my account locked?',
   'How do I turn on two-step?',
   'How do I hide my balance?',
-  'Safety tips',
-] as const;
-
-/**
- * The merged Edge Function has no 8R lookups or server-built cards yet. The
- * spec's rollout guard therefore swaps the daily-limit chip for an in-scope
- * question and hides data questions from the composer rail. Flip this only
- * when the hosted cards contract is live.
- */
-export const BANTAY_CARDS_SHIPPED = false;
-
-export const CHAT_WELCOME_QUESTIONS: readonly string[] = BANTAY_CARDS_SHIPPED
-  ? [
-      CHAT_FIXED_QUESTIONS[0],
-      CHAT_FIXED_QUESTIONS[1],
-      CHAT_FIXED_QUESTIONS[3],
-      CHAT_FIXED_QUESTIONS[4],
-    ]
-  : [
-      CHAT_FIXED_QUESTIONS[0],
-      CHAT_FIXED_QUESTIONS[2],
-      CHAT_FIXED_QUESTIONS[3],
-      CHAT_FIXED_QUESTIONS[4],
-    ];
-
-export const CHAT_QUICK_REPLIES: readonly string[] = CHAT_FIXED_QUESTIONS.filter(
-  (question) => BANTAY_CARDS_SHIPPED || question !== CHAT_FIXED_QUESTIONS[1]
-);
+];
 
 /** The complete UI map: every allow-listed action has one fixed destination. */
 export const CHAT_ACTION_LABELS: Record<BantayChatActionId, string> = {
@@ -173,21 +162,40 @@ export function formatBantayChatSourceTag(input: SourceTagInput): string | null 
   return null;
 }
 
-/** First sentence is strong, the remaining lead sentence keeps body weight. */
+function splitChatSentences(text: string): string[] {
+  return (
+    text
+      .match(/[^.!?]+[.!?]*/g)
+      ?.map((sentence) => sentence.trim())
+      .filter(Boolean) ?? []
+  );
+}
+
+/**
+ * The visible lead is the first sentence, capped at 25 words. Everything else
+ * stays in the reply but is revealed only through Show more.
+ */
 export function splitBantayChatLead(reply: string): { lead: string; rest: string } {
   const text = reply.trim();
-  const boundaries = [text.indexOf('. '), text.indexOf('? ')]
-    .filter((index) => index >= 0)
-    .sort((first, second) => first - second);
-  const boundary = boundaries[0];
-  if (boundary === undefined) return { lead: text, rest: '' };
-  return { lead: text.slice(0, boundary + 1), rest: text.slice(boundary + 2) };
+  if (!text) return { lead: '', rest: '' };
+  const sentences = splitChatSentences(text);
+  if (!sentences.length) return { lead: text, rest: '' };
+
+  const first = sentences[0];
+  const words = first.split(/\s+/).filter(Boolean);
+  if (words.length <= 25) {
+    return { lead: first, rest: sentences.slice(1).join(' ') };
+  }
+  return {
+    lead: words.slice(0, 25).join(' '),
+    rest: [words.slice(25).join(' '), ...sentences.slice(1)].filter(Boolean).join(' '),
+  };
 }
 
 export function formatBantayChatDetail(detail?: string): string[] {
   if (!detail) return [];
-  return detail
-    .split('\n')
+  const lines = detail.includes('\n') ? detail.split('\n') : splitChatSentences(detail);
+  return lines
     .map((line) => {
       const trimmed = line.trim();
       if (trimmed.startsWith('•')) return trimmed.slice(1).trim();
@@ -251,10 +259,32 @@ function previousUserTimestamp(
   return undefined;
 }
 
+/** Skip the current user cell when the message is its assistant answer. */
+function previousExchangeUserTimestamp(
+  messages: readonly ChatMessage[],
+  index: number
+): number | undefined {
+  let skippedCurrentExchange = false;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (messages[cursor].role !== 'user') continue;
+    if (messages[index].role === 'assistant' && !skippedCurrentExchange) {
+      skippedCurrentExchange = true;
+      continue;
+    }
+    return messages[cursor].createdAt;
+  }
+  return undefined;
+}
+
+function hasAssistantReply(messages: readonly ChatMessage[], index: number): boolean {
+  return messages[index + 1]?.role === 'assistant';
+}
+
 export function BantayChatScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const reduceMotion = useReducedMotion();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { showConfirmation, confirmSheet } = useConfirmSheet();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -262,6 +292,8 @@ export function BantayChatScreen() {
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
   const [limit, setLimit] = useState<ChatLimit>('none');
+  const [minuteRetryAt, setMinuteRetryAt] = useState<number | null>(null);
+  const [minuteRemaining, setMinuteRemaining] = useState(0);
   const [clearFailed, setClearFailed] = useState(false);
   const [supportVisible, setSupportVisible] = useState(false);
   const [infoVisible, setInfoVisible] = useState(false);
@@ -269,7 +301,12 @@ export function BantayChatScreen() {
     id: string;
     step: BantayChatStepId;
   } | null>(null);
+  const [footerHeight, setFooterHeight] = useState(FALLBACK_FOOTER_HEIGHT);
+  const [showNewMessagePill, setShowNewMessagePill] = useState(false);
 
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const atBottomRef = useRef(true);
+  const scrollSignalRef = useRef<string | null>(null);
   const counterRef = useRef(0);
   const sessionIdRef = useRef<string | undefined>(undefined);
   const lastQuestionRef = useRef<string | undefined>(undefined);
@@ -282,6 +319,85 @@ export function BantayChatScreen() {
     announcedRef.current = key;
     announce(message);
   }, []);
+
+  const scrollToBottom = useCallback((animated = true) => {
+    scrollViewRef.current?.scrollToEnd({ animated });
+  }, []);
+
+  const handleFooterLayout = useCallback((event: LayoutChangeEvent) => {
+    setFooterHeight(event.nativeEvent.layout.height);
+  }, []);
+
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distance =
+      (contentSize?.height ?? layoutMeasurement.height) -
+      (contentOffset.y + layoutMeasurement.height);
+    const atBottom = distance <= BOTTOM_EPSILON;
+    atBottomRef.current = atBottom;
+    if (atBottom) setShowNewMessagePill(false);
+  }, []);
+
+  const dismissNewMessagePill = useCallback(() => {
+    atBottomRef.current = true;
+    setShowNewMessagePill(false);
+    scrollToBottom(!reduceMotion);
+  }, [reduceMotion, scrollToBottom]);
+
+  // KeyboardAvoidingView owns the visible frame; keep the newest line in view
+  // on both keyboard transitions instead of leaving a stale scroll offset.
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const sync = () => {
+      if (atBottomRef.current) scrollToBottom(false);
+    };
+    const showSub = Keyboard.addListener(showEvent, sync);
+    const hideSub = Keyboard.addListener(hideEvent, sync);
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [scrollToBottom]);
+
+  // A taller four-line composer changes the measured footer; keep the last
+  // message above it while the customer is already at the bottom.
+  useEffect(() => {
+    if (atBottomRef.current) scrollToBottom(false);
+  }, [footerHeight, scrollToBottom]);
+
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    const signal = [messages.length, last?.status ?? '', activity?.step ?? 'idle'].join(
+      '|'
+    );
+    if (scrollSignalRef.current === signal) return;
+    const isInitialRender = scrollSignalRef.current === null;
+    scrollSignalRef.current = signal;
+    if (isInitialRender) return;
+    if (atBottomRef.current) {
+      scrollToBottom(!reduceMotion);
+      setShowNewMessagePill(false);
+    } else {
+      setShowNewMessagePill(true);
+    }
+  }, [activity, messages, reduceMotion, scrollToBottom]);
+
+  useEffect(() => {
+    if (minuteRetryAt === null) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((minuteRetryAt - Date.now()) / 1000));
+      setMinuteRemaining(remaining);
+      if (remaining > 0) return;
+      setMinuteRetryAt(null);
+      setLimit((current) => (current === 'minute' ? 'none' : current));
+      announcedRef.current = null;
+      announce(CHAT_MINUTE_RETRY_READY_COPY);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [minuteRetryAt]);
 
   useEffect(() => {
     const unsubscribe = subscribeNetworkStatus((isOfflineNow) => {
@@ -380,6 +496,8 @@ export function BantayChatScreen() {
           },
         ]);
         if (!retryId && draft === message) setDraft('');
+        setMinuteRetryAt(null);
+        setMinuteRemaining(0);
         if (daily) {
           setLimit('daily');
           announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
@@ -396,9 +514,13 @@ export function BantayChatScreen() {
       let limitAnswer: string | null = null;
       if (result.reason === 'rate_limited') {
         setLimit('minute');
+        setMinuteRetryAt(Date.now() + CHAT_MINUTE_WINDOW_MS);
+        setMinuteRemaining(Math.ceil(CHAT_MINUTE_WINDOW_MS / 1000));
         limitAnswer = CHAT_MINUTE_LIMIT_COPY;
         announceOnce('minute', CHAT_MINUTE_LIMIT_COPY);
       } else if (result.reason === 'daily_limit') {
+        setMinuteRetryAt(null);
+        setMinuteRemaining(0);
         setLimit('daily');
         limitAnswer = CHAT_DAILY_LIMIT_COPY;
         announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
@@ -441,6 +563,8 @@ export function BantayChatScreen() {
     const sessionId = sessionIdRef.current;
     if (!sessionId) {
       setMessages([]);
+      setMinuteRetryAt(null);
+      setMinuteRemaining(0);
       announce(CHAT_CLEARED_COPY);
       return;
     }
@@ -454,6 +578,8 @@ export function BantayChatScreen() {
     setMessages([]);
     setClearFailed(false);
     setLimit('none');
+    setMinuteRetryAt(null);
+    setMinuteRemaining(0);
     announcedRef.current = null;
     announce(CHAT_CLEARED_COPY);
   }, [announceOnce]);
@@ -494,7 +620,9 @@ export function BantayChatScreen() {
     limit === 'daily'
       ? CHAT_DAILY_LIMIT_COPY
       : limit === 'minute'
-        ? CHAT_MINUTE_LIMIT_COPY
+        ? `${CHAT_MINUTE_LIMIT_COPY} You can send again in ${formatBantayChatCountdown(
+            minuteRemaining
+          )}.`
         : null;
   const trimmedDraft = draft.trim();
   const sendDisabled =
@@ -522,19 +650,29 @@ export function BantayChatScreen() {
     <FeatureScreen
       title="Bantay chat"
       onBack={() => navigation.goBack()}
-      contentContainerStyle={styles.scrollContent}
+      scrollViewRef={scrollViewRef}
+      scrollViewTestID="bantay-chat-scroll"
+      onScrollViewScroll={handleScroll}
+      footerOnLayout={handleFooterLayout}
+      footerTestID="bantay-chat-footer"
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingBottom: footerHeight + insets.bottom },
+      ]}
       trailingAction={
         <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={CHAT_ABOUT_LABEL}
-            feedbackType="highlight"
-            onPress={() => setInfoVisible(true)}
-            style={styles.headerAction}
-            testID="bantay-chat-about"
-          >
-            <Info size={20} color={colors.ink} />
-          </Pressable>
+          {hasHistory ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={CHAT_ABOUT_LABEL}
+              feedbackType="highlight"
+              onPress={() => setInfoVisible(true)}
+              style={styles.headerAction}
+              testID="bantay-chat-about"
+            >
+              <Info size={20} color={colors.ink} />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear chat"
@@ -559,127 +697,132 @@ export function BantayChatScreen() {
         </View>
       }
       footer={
-        <View style={styles.composerStack}>
-          <Text
-            variant="caption"
-            color={colors.textSecondary}
-            style={styles.disclaimer}
-            maxFontSizeMultiplier={TEXT_SCALE}
-          >
-            {CHAT_DISCLAIMER}
-          </Text>
-          {hasHistory ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator
-              contentContainerStyle={styles.quickReplies}
-              testID="bantay-chat-quick-replies"
-            >
-              {CHAT_QUICK_REPLIES.map((reply) => (
-                <Chip
-                  key={reply}
-                  label={reply}
-                  maxFontSizeMultiplier={TEXT_SCALE}
-                  onPress={() => void sendMessage(reply)}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
-          {offline ? (
-            <View
-              style={styles.offlineBanner}
-              accessibilityLiveRegion="polite"
-              testID="bantay-chat-offline"
+        <View style={styles.footerStack}>
+          {showNewMessagePill ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={CHAT_NEW_MESSAGE_LABEL}
+              feedbackType="highlight"
+              onPress={dismissNewMessagePill}
+              style={styles.newMessagePill}
+              testID="bantay-chat-new-message"
             >
               <Text
-                variant="caption"
-                color={colors.orangeText}
-                style={styles.offlineCopy}
+                variant="label"
+                color={colors.primary}
                 maxFontSizeMultiplier={TEXT_SCALE}
               >
-                {CHAT_OFFLINE_COPY}
+                {CHAT_NEW_MESSAGE_LABEL}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={CHAT_TRY_AGAIN_LABEL}
-                feedbackType="highlight"
-                onPress={retryLastQuestion}
-                style={styles.retryButton}
-              >
-                <Text
-                  variant="label"
-                  color={colors.primary}
-                  maxFontSizeMultiplier={TEXT_SCALE}
-                >
-                  {CHAT_TRY_AGAIN_LABEL}
-                </Text>
-              </Pressable>
-            </View>
+            </Pressable>
           ) : null}
-          <View style={styles.composerRow}>
-            {limitCopy ? (
+          <View style={styles.composerStack}>
+            {offline ? (
               <View
-                style={styles.limitComposer}
+                style={styles.offlineBanner}
                 accessibilityLiveRegion="polite"
-                testID="bantay-chat-limit"
+                testID="bantay-chat-offline"
               >
                 <Text
                   variant="caption"
-                  color={colors.textMuted}
+                  color={colors.orangeText}
+                  style={styles.offlineCopy}
                   maxFontSizeMultiplier={TEXT_SCALE}
                 >
-                  {limitCopy}
+                  {CHAT_OFFLINE_COPY}
                 </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={CHAT_TRY_AGAIN_LABEL}
+                  feedbackType="highlight"
+                  onPress={retryLastQuestion}
+                  style={styles.retryButton}
+                >
+                  <Text
+                    variant="label"
+                    color={colors.primary}
+                    maxFontSizeMultiplier={TEXT_SCALE}
+                  >
+                    {CHAT_TRY_AGAIN_LABEL}
+                  </Text>
+                </Pressable>
               </View>
-            ) : (
-              <View style={styles.inputSlot} testID="bantay-chat-input-slot">
-                <TextField
-                  value={draft}
-                  onChangeText={setDraft}
-                  placeholder={CHAT_PLACEHOLDER}
-                  accessibilityLabel={CHAT_MESSAGE_LABEL}
-                  accessibilityRole="textbox"
-                  maxFontSizeMultiplier={TEXT_SCALE}
-                  maxLength={500}
-                  editable={!busy}
-                  multiline
-                  numberOfLines={4}
-                  textAlignVertical="top"
-                  containerStyle={styles.inputContainer}
-                  style={styles.input}
+            ) : null}
+            <View style={styles.composerRow}>
+              {limitCopy ? (
+                <View
+                  style={styles.limitComposer}
+                  accessibilityLiveRegion="polite"
+                  testID="bantay-chat-limit"
+                >
+                  <Text
+                    variant="caption"
+                    color={colors.textMuted}
+                    maxFontSizeMultiplier={TEXT_SCALE}
+                  >
+                    {limitCopy}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.inputSlot} testID="bantay-chat-input-slot">
+                  <TextField
+                    value={draft}
+                    onChangeText={setDraft}
+                    placeholder={CHAT_PLACEHOLDER}
+                    accessibilityLabel={CHAT_MESSAGE_LABEL}
+                    accessibilityRole="textbox"
+                    maxFontSizeMultiplier={TEXT_SCALE}
+                    maxLength={500}
+                    editable={!busy}
+                    multiline
+                    numberOfLines={4}
+                    textAlignVertical="top"
+                    containerStyle={styles.inputContainer}
+                    style={styles.input}
+                  />
+                </View>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                accessibilityState={{ disabled: sendDisabled }}
+                disabled={sendDisabled}
+                feedbackType="none"
+                onPress={() => void sendMessage(draft)}
+                style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
+                testID="bantay-chat-send"
+              >
+                <Send
+                  size={20}
+                  color={sendDisabled ? colors.textMuted : colors.textInverse}
                 />
-              </View>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              accessibilityState={{ disabled: sendDisabled }}
-              disabled={sendDisabled}
-              feedbackType="none"
-              onPress={() => void sendMessage(draft)}
-              style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
-              testID="bantay-chat-send"
-            >
-              <Send
-                size={20}
-                color={sendDisabled ? colors.textMuted : colors.textInverse}
-              />
-            </Pressable>
+              </Pressable>
+            </View>
+            {draft.length > 450 ? (
+              <Text
+                variant="caption"
+                color={colors.textMuted}
+                align="right"
+                maxFontSizeMultiplier={TEXT_SCALE}
+              >
+                {draft.length}/500
+              </Text>
+            ) : null}
           </View>
-          {draft.length > 450 ? (
-            <Text
-              variant="caption"
-              color={colors.textMuted}
-              align="right"
-              maxFontSizeMultiplier={TEXT_SCALE}
-            >
-              {draft.length}/500
-            </Text>
-          ) : null}
         </View>
       }
     >
       <View style={styles.body} testID="bantay-chat-messages">
+        <View style={styles.disclaimerRow} testID="bantay-chat-disclaimer">
+          <Text
+            variant="caption"
+            color={colors.textSecondary}
+            align="center"
+            maxFontSizeMultiplier={TEXT_SCALE}
+          >
+            {CHAT_DISCLAIMER}
+          </Text>
+        </View>
         {clearFailed ? (
           <View
             style={styles.inlineBanner}
@@ -764,14 +907,23 @@ export function BantayChatScreen() {
 
         {messages.map((message, index) => {
           const previousAt = previousUserTimestamp(messages, index);
+          const previousExchangeAt = previousExchangeUserTimestamp(messages, index);
+          const exchangeAt =
+            message.role === 'assistant'
+              ? (previousAt ?? message.createdAt)
+              : message.createdAt;
+          const showsOwnTime =
+            message.role === 'assistant' ||
+            message.status === 'failed' ||
+            !hasAssistantReply(messages, index);
           const showDay =
             message.role === 'user' &&
             (previousAt === undefined || !isSameChatDay(previousAt, message.createdAt));
-          const showTime = shouldShowChatTime(message.createdAt, previousAt);
-          const dayLabel = formatChatDayLabel(message.createdAt);
-          const timeLabel = showTime
-            ? `${dayLabel} at ${formatChatTime(message.createdAt)}`
-            : null;
+          const showTime =
+            showsOwnTime && shouldShowChatTime(exchangeAt, previousExchangeAt);
+          const dayLabel = formatChatDayLabel(exchangeAt);
+          const fullTimeLabel = `${dayLabel} at ${formatChatTime(exchangeAt)}`;
+          const timeLabel = showTime ? fullTimeLabel : null;
 
           if (message.role === 'user') {
             return (
@@ -829,14 +981,15 @@ export function BantayChatScreen() {
                         </Pressable>
                       </View>
                     ) : null}
-                    {message.status === 'failed' && timeLabel ? (
+                    {timeLabel ? (
                       <Text
                         variant="caption"
                         color={colors.textMuted}
                         style={styles.timeCaption}
+                        testID="bantay-chat-time"
                         maxFontSizeMultiplier={TEXT_SCALE}
                       >
-                        {formatChatTime(message.createdAt)}
+                        {formatChatTime(exchangeAt)}
                       </Text>
                     ) : null}
                     {activity?.id === message.id ? (
@@ -879,8 +1032,8 @@ export function BantayChatScreen() {
 
           const sourceTag = formatBantayChatSourceTag(message);
           const { lead, rest } = splitBantayChatLead(message.text);
-          const bullets = formatBantayChatDetail(message.detail);
-          const showMore = bullets.length > 0;
+          const detailLines = formatBantayChatDetail(message.detail);
+          const showMore = detailLines.length > 0;
           const expanded = Boolean(message.detailExpanded);
           const hasCards = Boolean(message.cards?.length);
           const actionItems: Array<{
@@ -917,7 +1070,7 @@ export function BantayChatScreen() {
                   expanded ? 'expanded' : 'collapsed'
                 }`
               : '',
-            timeLabel ?? '',
+            fullTimeLabel,
           ]
             .filter(Boolean)
             .join(' ');
@@ -932,7 +1085,7 @@ export function BantayChatScreen() {
               />
               <View style={[styles.assistantColumn, { maxWidth: assistantMaxWidth }]}>
                 <View
-                  style={styles.assistantTextCell}
+                  style={styles.assistantBubble}
                   testID="bantay-chat-answer"
                   accessible
                   accessibilityLabel={combinedLabel}
@@ -953,90 +1106,91 @@ export function BantayChatScreen() {
                       {rest}
                     </Text>
                   ) : null}
-                  {sourceTag && !hasCards ? renderSourceTag(sourceTag, false) : null}
-                </View>
-                {hasCards ? (
-                  <View style={styles.cardSlot}>
-                    <BantayChatCards cards={message.cards ?? []} />
-                    {sourceTag ? renderSourceTag(sourceTag, true) : null}
-                  </View>
-                ) : null}
-                {actionItems.length ? (
-                  <View style={styles.actionRow} testID="bantay-chat-actions">
-                    {actionItems.map((item) => (
-                      <Pressable
-                        key={item.key}
-                        accessibilityRole="button"
-                        accessibilityLabel={item.label}
-                        feedbackType="highlight"
-                        onPress={item.onPress}
-                        style={styles.actionButton}
-                      >
-                        {item.key === 'ui-retry' ? null : (
-                          <MessageCircle size={16} color={colors.primary} />
-                        )}
-                        <Text
-                          variant="label"
-                          color={colors.primary}
-                          maxFontSizeMultiplier={TEXT_SCALE}
-                        >
-                          {item.label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-                {showMore ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL
-                    }
-                    accessibilityState={{ expanded }}
-                    feedbackType="highlight"
-                    onPress={() =>
-                      setMessages((previous) =>
-                        previous.map((item) =>
-                          item.id === message.id
-                            ? { ...item, detailExpanded: !item.detailExpanded }
-                            : item
+                  {showMore ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL
+                      }
+                      accessibilityState={{ expanded }}
+                      feedbackType="highlight"
+                      onPress={() =>
+                        setMessages((previous) =>
+                          previous.map((item) =>
+                            item.id === message.id
+                              ? { ...item, detailExpanded: !item.detailExpanded }
+                              : item
+                          )
                         )
-                      )
-                    }
-                    style={styles.showMoreButton}
-                    testID="bantay-chat-show-more"
-                  >
-                    <Text
-                      variant="label"
-                      color={colors.primary}
-                      maxFontSizeMultiplier={TEXT_SCALE}
+                      }
+                      style={styles.showMoreButton}
+                      testID="bantay-chat-show-more"
                     >
-                      {expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {showMore && expanded ? (
-                  <View style={styles.detailBlock} testID="bantay-chat-detail">
-                    {bullets.map((bullet, bulletIndex) => (
                       <Text
-                        key={`${bullet}-${bulletIndex}`}
-                        variant="body"
-                        color={colors.textSecondary}
+                        variant="label"
+                        color={colors.primary}
                         maxFontSizeMultiplier={TEXT_SCALE}
                       >
-                        {`• ${bullet}`}
+                        {expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL}
                       </Text>
-                    ))}
-                  </View>
-                ) : null}
+                    </Pressable>
+                  ) : null}
+                  {showMore && expanded ? (
+                    <View style={styles.detailBlock} testID="bantay-chat-detail">
+                      {detailLines.map((detailLine, detailIndex) => (
+                        <Text
+                          key={`${detailLine}-${detailIndex}`}
+                          variant="body"
+                          color={colors.textSecondary}
+                          maxFontSizeMultiplier={TEXT_SCALE}
+                        >
+                          {`• ${detailLine}`}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+                  {sourceTag && !hasCards ? renderSourceTag(sourceTag, false) : null}
+                  {hasCards ? (
+                    <View style={styles.cardSlot}>
+                      <BantayChatCards cards={message.cards ?? []} />
+                      {sourceTag ? renderSourceTag(sourceTag, true) : null}
+                    </View>
+                  ) : null}
+                  {actionItems.length ? (
+                    <View style={styles.actionRow} testID="bantay-chat-actions">
+                      {actionItems.map((item) => (
+                        <Pressable
+                          key={item.key}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.label}
+                          feedbackType="highlight"
+                          onPress={item.onPress}
+                          style={styles.actionButton}
+                        >
+                          {item.key === 'ui-retry' ? null : (
+                            <MessageCircle size={16} color={colors.primary} />
+                          )}
+                          <Text
+                            variant="label"
+                            color={colors.primary}
+                            maxFontSizeMultiplier={TEXT_SCALE}
+                          >
+                            {item.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
                 {timeLabel ? (
                   <Text
                     variant="caption"
                     color={colors.textMuted}
                     style={styles.timeCaption}
+                    testID="bantay-chat-time"
                     maxFontSizeMultiplier={TEXT_SCALE}
                   >
-                    {formatChatTime(message.createdAt)}
+                    {formatChatTime(exchangeAt)}
                   </Text>
                 ) : null}
               </View>
@@ -1169,8 +1323,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     minWidth: 0,
   },
-  assistantTextCell: {
-    gap: spacing.xs,
+  assistantBubble: {
+    gap: spacing.sm,
     padding: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1182,17 +1336,15 @@ const styles = StyleSheet.create({
     height: 24,
   },
   sourceTagAfterCards: {
-    paddingLeft: 24 + spacing.sm,
+    alignSelf: 'flex-start',
   },
   cardSlot: {
     gap: spacing.sm,
-    paddingLeft: 24 + spacing.sm,
   },
   actionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-    paddingLeft: 24 + spacing.sm,
   },
   actionButton: {
     minHeight: size.touch,
@@ -1209,14 +1361,12 @@ const styles = StyleSheet.create({
     minHeight: size.touch,
     alignSelf: 'flex-start',
     justifyContent: 'center',
-    paddingLeft: 24 + spacing.sm,
   },
   detailBlock: {
     gap: spacing.xs,
-    paddingLeft: 24 + spacing.sm,
   },
   timeCaption: {
-    paddingLeft: 24 + spacing.sm,
+    alignSelf: 'flex-start',
   },
   activityRow: {
     flexDirection: 'row',
@@ -1230,15 +1380,25 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.textMuted,
   },
+  disclaimerRow: {
+    alignSelf: 'center',
+    maxWidth: 320,
+  },
+  footerStack: {
+    gap: spacing.sm,
+  },
+  newMessagePill: {
+    minHeight: size.touch,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+  },
   composerStack: {
     gap: spacing.sm,
-  },
-  disclaimer: {
-    textAlign: 'center',
-  },
-  quickReplies: {
-    gap: spacing.sm,
-    paddingHorizontal: spacing.xs,
   },
   limitComposer: {
     flex: 1,

@@ -71,6 +71,7 @@ import { ScheduledPaymentsScreen } from './src/screens/ScheduledPaymentsScreen';
 import { SavedRecipientsScreen } from './src/screens/SavedRecipientsScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BantaySecurityScreen } from './src/screens/BantaySecurityScreen';
+import { SecurityActivityScreen } from './src/screens/SecurityActivityScreen';
 import { BantayChatScreen } from './src/screens/BantayChatScreen';
 import { MonthlySummaryScreen } from './src/screens/MonthlySummaryScreen';
 import { MyAccountsScreen } from './src/screens/MyAccountsScreen';
@@ -111,6 +112,7 @@ export type RootStackParamList = {
   AddMoney: undefined;
   TwoStepSetup: undefined;
   BantaySecurity: undefined;
+  SecurityActivity: undefined;
   BantayChat: undefined;
   MonthlySummary: undefined;
   Receipt: { transactionId: string; accountId: string };
@@ -563,6 +565,15 @@ export default function App() {
                 name="BantaySecurity"
                 component={BantaySecurityScreen}
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
+              />
+              <RootStack.Screen
+                name="SecurityActivity"
+                component={SecurityActivityScreen}
+                options={{
+                  headerShown: false,
+                  presentation: 'card',
+                  animation: 'slide_from_right',
+                }}
               />
               <RootStack.Screen
                 name="BantayChat"

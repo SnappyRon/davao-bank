@@ -38,3 +38,5 @@ export * from './ServiceResult';
 export * from './StepUpSetupLink';
 export * from './FloatingKada';
 export * from './BantayChatCards';
+export * from './DigitalCardFace';
+export * from './SecurityTimelineRow';

@@ -40,7 +40,7 @@ import {
 } from '../components';
 
 const TEXT_MAX_SCALE = 1.4;
-const BILLER_NAME = 'Davao Bank Card (simulation)';
+const BILLER_NAME = 'Davao Bank Card';
 
 type Step = 'entry' | 'result';
 
@@ -186,7 +186,7 @@ export function CardStatementScreen() {
       <FeatureScreen title="Card statement">
         <ServiceResult
           title="Card payment complete"
-          subtitle="Your simulated card statement was paid."
+          subtitle="Your card statement is paid."
           details={[
             { label: 'Paid', value: formatCentavosToPHP(result.amountCents) },
             { label: 'Paid to', value: BILLER_NAME },
@@ -289,12 +289,12 @@ export function CardStatementScreen() {
               statement.amount_due_cents / 100,
             ]}
             availableBalanceCentavos={selectedAccount?.balance}
-            helperText="Pay the minimum or the full amount due. No interest is charged in this simulation."
+            helperText="Pay the minimum or the full amount due."
           />
           {statement.amount_due_cents <= 0 ? (
             <EmptyState
               title="Nothing to pay"
-              description="This simulated statement is already paid."
+              description="This statement is already paid."
             />
           ) : (
             <>
