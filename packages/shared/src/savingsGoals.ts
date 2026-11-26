@@ -346,7 +346,7 @@ export function validateSavingsGoalDraft(
 
   const trimmedDate = draft.targetDate.trim();
   if (!trimmedDate || !isValidCalendarIsoDate(trimmedDate)) {
-    errors.targetDate = 'Enter a valid date (YYYY-MM-DD).';
+    errors.targetDate = 'Choose a target date.';
   } else {
     const dateChanged = !draft.isEdit || trimmedDate !== draft.originalTargetDate;
     if (dateChanged && trimmedDate < today) {

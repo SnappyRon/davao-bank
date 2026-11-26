@@ -22,6 +22,7 @@ export * from './PrivacyOverlay';
 export * from './Pressable';
 export * from './FeatureScreen';
 export * from './Sheet';
+export * from './DatePickerSheet';
 export * from './FloatingTabBar';
 export * from './ResultView';
 export * from './AccountPickerSheet';

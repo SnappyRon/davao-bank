@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, RefreshControl, TextInput } from 'react-native';
+import { View, StyleSheet, RefreshControl } from 'react-native';
+import { Archive, ChevronRight, Pencil, Trash2 } from 'lucide-react-native';
 import {
   colors,
-  spacing,
   radius,
-  typography,
-  formatCentavosToPHP,
+  spacing,
+  addMonthsIso,
+  getManilaTodayIso,
   phpToCentavos,
   fetchMySavingsGoals,
   createSavingsGoal,
@@ -19,15 +20,21 @@ import {
 } from '@davao-bank/shared';
 import { supabase } from '../lib/supabase';
 import { reportNetworkResult } from '../lib/networkStatus';
+import { useSettings } from '../context/SettingsContext';
 import { MASCOT_EMPTY, MASCOT_ERROR } from '../assets/illustrations';
 import { useConfirmSheet } from '../hooks/useConfirmSheet';
 import {
-  FeatureScreen,
-  Text,
+  AmountText,
   Button,
   Card,
+  DatePickerSheet,
   EmptyState,
+  FeatureScreen,
+  Pressable,
+  Sheet,
   Skeleton,
+  Text,
+  TextField,
   useToast,
 } from '../components';
 
@@ -53,12 +60,41 @@ function formatDisplayDate(iso: string): string {
   });
 }
 
+/**
+ * Goals have no deposits yet, so the server's current-balance progress stays
+ * at zero. Show the progress the monthly plan is projected to reach instead,
+ * and say plainly when there is no plan at all.
+ */
+export function plannedGoalProgress(
+  goal: SavingsGoal
+): { percent: number; label: string } | null {
+  const target = goal.target_amount_cents;
+  if (target <= 0) return null;
+  if (goal.monthly_deposit_cents > 0) {
+    const percent = Math.max(
+      0,
+      Math.min(100, (goal.projected_amount_cents / target) * 100)
+    );
+    return { percent, label: `Planned progress: ${percent.toFixed(0)}% of target` };
+  }
+  if (goal.current_amount_cents > 0) {
+    const percent = Math.max(
+      0,
+      Math.min(100, (goal.current_amount_cents / target) * 100)
+    );
+    return { percent, label: `Saved so far: ${percent.toFixed(0)}% of target` };
+  }
+  return null;
+}
+
 function ProgressBar({ percent }: { percent: number }) {
   const clamped = Math.max(0, Math.min(100, percent));
   return (
     <View
+      testID="goal-progress"
       style={styles.progressTrack}
       accessibilityRole="progressbar"
+      accessibilityLabel={`Planned progress: ${clamped.toFixed(0)} percent of target`}
       accessibilityValue={{ min: 0, max: 100, now: clamped }}
     >
       <View style={[styles.progressFill, { width: `${clamped}%` }]} />
@@ -82,7 +118,9 @@ const emptyForm: FormState = {
 
 export function SavingsGoalsScreen() {
   const toast = useToast();
+  const { hideBalance } = useSettings();
   const { showConfirmation, confirmSheet } = useConfirmSheet();
+  const todayIso = useMemo(() => getManilaTodayIso(), []);
 
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,8 +130,11 @@ export function SavingsGoalsScreen() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [detailGoal, setDetailGoal] = useState<SavingsGoal | null>(null);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -140,13 +181,17 @@ export function SavingsGoalsScreen() {
 
   const startCreate = () => {
     setEditingGoal(null);
+    setFormOpen(true);
     setForm(emptyForm);
     setFieldErrors({});
     setActionError(null);
+    setDatePickerOpen(false);
+    setDetailGoal(null);
   };
 
   const startEdit = (g: SavingsGoal) => {
     setEditingGoal(g);
+    setFormOpen(true);
     setForm({
       name: g.name,
       targetText: (g.target_amount_cents / 100)
@@ -166,13 +211,17 @@ export function SavingsGoalsScreen() {
     });
     setFieldErrors({});
     setActionError(null);
+    setDatePickerOpen(false);
+    setDetailGoal(null);
   };
 
   const cancelForm = () => {
     setEditingGoal(null);
+    setFormOpen(false);
     setForm(emptyForm);
     setFieldErrors({});
     setActionError(null);
+    setDatePickerOpen(false);
   };
 
   const liveProjection = useMemo(() => {
@@ -256,7 +305,7 @@ export function SavingsGoalsScreen() {
   const handleArchive = (g: SavingsGoal) => {
     showConfirmation({
       title: 'Archive savings goal?',
-      message: `Archive "${g.name}"? You can create a new goal later.`,
+      message: `Archive "${g.name}"? Archived goals are hidden from this list and there is no restore view yet.`,
       confirmLabel: 'Archive goal',
       cancelLabel: 'Keep goal',
       destructive: true,
@@ -319,20 +368,22 @@ export function SavingsGoalsScreen() {
     });
   };
 
-  const isFormOpen =
-    editingGoal !== null ||
-    form.name !== '' ||
-    form.targetText !== '' ||
-    form.targetDate !== '' ||
-    form.monthlyText !== '';
+  const isFormOpen = formOpen || editingGoal !== null;
 
   const footer = !isFormOpen ? (
     <Button title="Add savings goal" onPress={startCreate} />
   ) : (
     <View style={styles.formFooter}>
-      <Button title="Cancel" variant="secondary" onPress={cancelForm} disabled={saving} />
+      <Button
+        title="Cancel"
+        variant="secondary"
+        style={styles.footerButton}
+        onPress={cancelForm}
+        disabled={saving}
+      />
       <Button
         title={saving ? 'Saving…' : editingGoal ? 'Save changes' : 'Create goal'}
+        style={styles.footerButton}
         onPress={handleSave}
         disabled={saving}
         loading={saving}
@@ -340,9 +391,15 @@ export function SavingsGoalsScreen() {
     </View>
   );
 
+  const minDateIso =
+    editingGoal && editingGoal.target_date < todayIso
+      ? editingGoal.target_date
+      : todayIso;
+
   return (
     <FeatureScreen
       title="Savings goals"
+      isDirty={isFormOpen && !saving}
       isProcessing={saving || deletingId !== null}
       footer={footer}
       refreshControl={
@@ -373,90 +430,84 @@ export function SavingsGoalsScreen() {
               {editingGoal ? 'Edit savings goal' : 'New savings goal'}
             </Text>
 
-            <Text variant="label" color={colors.ink}>
-              Goal name
-            </Text>
-            <TextInput
+            <TextField
+              label="Goal name"
               value={form.name}
               onChangeText={(t) => setForm((f) => ({ ...f, name: t }))}
               placeholder="e.g. Emergency fund"
-              placeholderTextColor={colors.textMuted}
-              style={styles.input}
               maxLength={60}
-              accessibilityLabel="Goal name"
+              error={fieldErrors.name}
+              maxFontSizeMultiplier={1.4}
             />
-            {fieldErrors.name ? (
-              <Text variant="caption" color={colors.redText} accessibilityRole="alert">
-                {fieldErrors.name}
-              </Text>
-            ) : null}
 
-            <Text variant="label" color={colors.ink}>
-              Target amount
-            </Text>
-            <TextInput
+            <TextField
+              label="Target amount"
               value={form.targetText}
               onChangeText={(t) =>
                 setForm((f) => ({ ...f, targetText: formatMoneyInput(t) }))
               }
               placeholder="e.g. 50,000"
-              placeholderTextColor={colors.textMuted}
               keyboardType="decimal-pad"
-              style={styles.input}
-              accessibilityLabel="Target amount in pesos"
+              error={fieldErrors.targetAmount}
+              helperText="Amount in pesos"
+              maxFontSizeMultiplier={1.4}
             />
-            {fieldErrors.targetAmount ? (
-              <Text variant="caption" color={colors.redText} accessibilityRole="alert">
-                {fieldErrors.targetAmount}
-              </Text>
-            ) : null}
 
-            <Text variant="label" color={colors.ink}>
-              Target date (YYYY-MM-DD)
-            </Text>
-            <TextInput
-              value={form.targetDate}
-              onChangeText={(t) => setForm((f) => ({ ...f, targetDate: t }))}
-              placeholder="2027-12-31"
-              placeholderTextColor={colors.textMuted}
-              style={styles.input}
-              accessibilityLabel="Target date"
-            />
-            {fieldErrors.targetDate ? (
-              <Text variant="caption" color={colors.redText} accessibilityRole="alert">
-                {fieldErrors.targetDate}
+            <View style={styles.dateField}>
+              <Text variant="label" color={colors.ink} maxFontSizeMultiplier={1.4}>
+                Target date
               </Text>
-            ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  form.targetDate
+                    ? `Target date: ${formatDisplayDate(form.targetDate)}`
+                    : 'Choose target date'
+                }
+                accessibilityHint="Opens a calendar"
+                onPress={() => setDatePickerOpen(true)}
+                style={styles.dateButton}
+              >
+                <Text variant="body" color={colors.ink} maxFontSizeMultiplier={1.4}>
+                  {form.targetDate ? formatDisplayDate(form.targetDate) : 'Choose a date'}
+                </Text>
+                <ChevronRight size={20} color={colors.textSecondary} />
+              </Pressable>
+              {fieldErrors.targetDate ? (
+                <Text variant="caption" color={colors.redText} accessibilityRole="alert">
+                  {fieldErrors.targetDate}
+                </Text>
+              ) : null}
+            </View>
 
-            <Text variant="label" color={colors.ink}>
-              Planned monthly deposit (optional)
-            </Text>
-            <TextInput
+            <TextField
+              label="Planned monthly deposit (optional)"
               value={form.monthlyText}
               onChangeText={(t) =>
                 setForm((f) => ({ ...f, monthlyText: formatMoneyInput(t) }))
               }
               placeholder="e.g. 5,000"
-              placeholderTextColor={colors.textMuted}
               keyboardType="decimal-pad"
-              style={styles.input}
-              accessibilityLabel="Planned monthly deposit in pesos"
+              error={fieldErrors.monthlyDeposit}
+              helperText="Leave blank if there is no monthly plan"
+              maxFontSizeMultiplier={1.4}
             />
-            {fieldErrors.monthlyDeposit ? (
-              <Text variant="caption" color={colors.redText} accessibilityRole="alert">
-                {fieldErrors.monthlyDeposit}
-              </Text>
-            ) : null}
 
             {liveProjection ? (
               <View style={styles.projectionBox}>
-                <Text variant="label" color={colors.ink}>
+                <Text variant="label" color={colors.ink} maxFontSizeMultiplier={1.4}>
                   Projected result (preview)
                 </Text>
-                <Text variant="body" color={colors.textSecondary}>
-                  Projected balance:{' '}
-                  {formatCentavosToPHP(liveProjection.projected_amount_cents)}
-                </Text>
+                <View style={styles.metricRow}>
+                  <Text variant="body" color={colors.textSecondary}>
+                    Projected balance
+                  </Text>
+                  <AmountText
+                    amountCentavos={liveProjection.projected_amount_cents}
+                    variant="bodyStrong"
+                    hidden={hideBalance}
+                  />
+                </View>
                 <Text variant="body" color={colors.textSecondary}>
                   Projected finish:{' '}
                   {liveProjection.projected_completion_date
@@ -498,62 +549,204 @@ export function SavingsGoalsScreen() {
           />
         ) : goals.length > 0 && !isFormOpen ? (
           <View style={styles.list}>
-            {goals.map((g) => (
-              <Card key={g.id} style={styles.goalCard}>
-                <View style={styles.goalHeader}>
-                  <Text
-                    variant="title"
-                    color={colors.ink}
-                    maxFontSizeMultiplier={1.4}
-                    style={styles.goalName}
+            {goals.map((g) => {
+              const progress = plannedGoalProgress(g);
+              return (
+                <Card key={g.id} style={styles.goalCard}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View details for ${g.name}`}
+                    feedbackType="highlight"
+                    onPress={() => setDetailGoal(g)}
+                    style={styles.goalHeader}
                   >
-                    {g.name}
+                    <Text
+                      variant="title"
+                      color={colors.ink}
+                      maxFontSizeMultiplier={1.4}
+                      style={styles.goalName}
+                    >
+                      {g.name}
+                    </Text>
+                    <AmountText
+                      amountCentavos={g.target_amount_cents}
+                      variant="bodyStrong"
+                      hidden={hideBalance}
+                    />
+                    <ChevronRight size={20} color={colors.textSecondary} />
+                  </Pressable>
+                  <Text variant="caption" color={colors.textSecondary}>
+                    Target date: {formatDisplayDate(g.target_date)}
                   </Text>
-                  <Text variant="bodyStrong" color={colors.ink} tabularNums>
-                    {formatCentavosToPHP(g.target_amount_cents)}
+                  {g.monthly_deposit_cents > 0 ? (
+                    <View style={styles.metricRow}>
+                      <Text variant="caption" color={colors.textSecondary}>
+                        Planned monthly
+                      </Text>
+                      <AmountText
+                        amountCentavos={g.monthly_deposit_cents}
+                        variant="caption"
+                        hidden={hideBalance}
+                      />
+                    </View>
+                  ) : (
+                    <Text variant="caption" color={colors.textSecondary}>
+                      No monthly plan
+                    </Text>
+                  )}
+                  {progress ? (
+                    <>
+                      <ProgressBar percent={progress.percent} />
+                      <Text
+                        variant="caption"
+                        color={colors.textSecondary}
+                        maxFontSizeMultiplier={1.4}
+                      >
+                        {progress.label}
+                      </Text>
+                    </>
+                  ) : null}
+                  <Text variant="caption" color={colors.textSecondary}>
+                    Projected finish:{' '}
+                    {g.projected_completion_date
+                      ? formatDisplayDate(g.projected_completion_date)
+                      : 'Not reachable with current plan'}
                   </Text>
-                </View>
-                <Text variant="caption" color={colors.textSecondary}>
-                  Target date: {formatDisplayDate(g.target_date)}
-                </Text>
-                <Text variant="caption" color={colors.textSecondary}>
-                  Planned monthly: {formatCentavosToPHP(g.monthly_deposit_cents)}
-                </Text>
-                <ProgressBar percent={g.progress_percent ?? 0} />
-                <Text variant="caption" color={colors.textSecondary}>
-                  Progress: {(g.progress_percent ?? 0).toFixed(2)}%
-                </Text>
-                <Text variant="caption" color={colors.textSecondary}>
-                  Projected finish:{' '}
-                  {g.projected_completion_date
-                    ? formatDisplayDate(g.projected_completion_date)
-                    : 'Not reachable with current plan'}
-                </Text>
-                <View style={styles.goalActions}>
-                  <Button
-                    title="Edit"
-                    variant="secondary"
-                    onPress={() => startEdit(g)}
-                    disabled={deletingId === g.id}
-                  />
-                  <Button
-                    title="Archive"
-                    variant="secondaryDestructive"
-                    onPress={() => handleArchive(g)}
-                    disabled={deletingId === g.id}
-                  />
-                  <Button
-                    title="Delete"
-                    variant="secondaryDestructive"
-                    onPress={() => handleDelete(g)}
-                    disabled={deletingId === g.id}
-                  />
-                </View>
-              </Card>
-            ))}
+                  <View style={styles.goalActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit goal ${g.name}`}
+                      feedbackType="highlight"
+                      onPress={() => startEdit(g)}
+                      style={[styles.action, styles.actionNeutral]}
+                    >
+                      <Pencil size={18} color={colors.ink} />
+                      <Text variant="caption" color={colors.ink}>
+                        Edit
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Archive goal ${g.name}`}
+                      feedbackType="highlight"
+                      onPress={() => handleArchive(g)}
+                      style={styles.action}
+                    >
+                      <Archive size={18} color={colors.ink} />
+                      <Text variant="caption" color={colors.ink}>
+                        Archive
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete goal ${g.name}`}
+                      feedbackType="highlight"
+                      onPress={() => handleDelete(g)}
+                      style={styles.action}
+                    >
+                      <Trash2 size={18} color={colors.redText} />
+                      <Text variant="caption" color={colors.redText}>
+                        Delete
+                      </Text>
+                    </Pressable>
+                  </View>
+                </Card>
+              );
+            })}
           </View>
         ) : null}
       </View>
+
+      <DatePickerSheet
+        visible={datePickerOpen}
+        value={form.targetDate}
+        minDateIso={minDateIso}
+        maxDateIso={addMonthsIso(todayIso, 360)}
+        todayIso={todayIso}
+        onSelect={(iso) => setForm((f) => ({ ...f, targetDate: iso }))}
+        onClose={() => setDatePickerOpen(false)}
+      />
+
+      <Sheet
+        visible={detailGoal !== null}
+        onClose={() => setDetailGoal(null)}
+        title="Goal details"
+      >
+        {detailGoal ? (
+          <View style={styles.detailContainer}>
+            <Text variant="title" color={colors.ink} maxFontSizeMultiplier={1.4}>
+              {detailGoal.name}
+            </Text>
+            <View style={styles.metricRow}>
+              <Text variant="body" color={colors.textSecondary}>
+                Target amount
+              </Text>
+              <AmountText
+                amountCentavos={detailGoal.target_amount_cents}
+                variant="bodyStrong"
+                hidden={hideBalance}
+              />
+            </View>
+            <Text variant="caption" color={colors.textSecondary}>
+              Target date: {formatDisplayDate(detailGoal.target_date)}
+            </Text>
+            {detailGoal.monthly_deposit_cents > 0 ? (
+              <View style={styles.metricRow}>
+                <Text variant="caption" color={colors.textSecondary}>
+                  Planned monthly
+                </Text>
+                <AmountText
+                  amountCentavos={detailGoal.monthly_deposit_cents}
+                  variant="caption"
+                  hidden={hideBalance}
+                />
+              </View>
+            ) : (
+              <Text variant="caption" color={colors.textSecondary}>
+                No monthly plan
+              </Text>
+            )}
+            <Text variant="caption" color={colors.textSecondary}>
+              Status: {detailGoal.on_track ? 'On track' : 'Behind plan'}
+            </Text>
+            <Text
+              variant="label"
+              color={colors.ink}
+              accessibilityRole="header"
+              maxFontSizeMultiplier={1.4}
+            >
+              Monthly schedule
+            </Text>
+            {detailGoal.projection.schedule.length === 0 ? (
+              <Text variant="caption" color={colors.textSecondary}>
+                No monthly plan to show.
+              </Text>
+            ) : (
+              detailGoal.projection.schedule.map((row) => (
+                <View key={row.month_index} style={styles.scheduleRow}>
+                  <Text
+                    variant="caption"
+                    color={colors.textSecondary}
+                    maxFontSizeMultiplier={1.4}
+                  >
+                    Month {row.month_index} · {formatDisplayDate(row.date)}
+                  </Text>
+                  <AmountText
+                    amountCentavos={row.projected_balance_cents}
+                    variant="caption"
+                    hidden={hideBalance}
+                  />
+                </View>
+              ))
+            )}
+            {detailGoal.projection.schedule.length >= 120 ? (
+              <Text variant="caption" color={colors.textMuted}>
+                Showing the first 120 months.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+      </Sheet>
       {confirmSheet}
     </FeatureScreen>
   );
@@ -568,17 +761,18 @@ const styles = StyleSheet.create({
   },
   skeletonList: { gap: spacing.md },
   formCard: { gap: spacing.md, padding: spacing.base },
-  input: {
+  dateField: { gap: spacing.xs },
+  dateButton: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     borderWidth: 1.5,
     borderColor: colors.borderStrong,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     paddingHorizontal: spacing.base,
     paddingVertical: spacing.sm,
-    fontFamily: typography.body.fontFamily,
-    fontSize: 16,
-    color: colors.ink,
-    minHeight: 48,
   },
   projectionBox: {
     backgroundColor: colors.surfaceSubtle,
@@ -586,7 +780,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.xs,
   },
-  formFooter: { flexDirection: 'row', gap: spacing.md },
+  formFooter: { flexDirection: 'row', gap: spacing.sm },
+  footerButton: { flex: 1, width: 'auto', paddingHorizontal: spacing.md },
   list: { gap: spacing.md },
   goalCard: { gap: spacing.sm, padding: spacing.base },
   goalHeader: {
@@ -597,6 +792,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   goalName: { flex: 1, minWidth: 160 },
+  metricRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
   progressTrack: {
     height: 8,
     borderRadius: radius.pill,
@@ -611,7 +813,29 @@ const styles = StyleSheet.create({
   goalActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.xs,
     marginTop: spacing.xs,
+  },
+  action: {
+    flex: 1,
+    minWidth: 88,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+  },
+  actionNeutral: { backgroundColor: colors.surfaceSubtle },
+  detailContainer: { gap: spacing.sm, paddingBottom: spacing.base },
+  scheduleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
   },
 });
