@@ -353,6 +353,104 @@ NOT VERIFIED — no push, PR, hosted write, real Gemini call or `.env` read by t
 
 ```
 
+## Stage 8R — Bantay chat read-only lookups
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `bcbad2a Phase 8 · Fix — Bantay chat AI answers fall back every time`.
+
+The server chooses at most one deterministic lookup from the redacted message (`recent_activity`, `monthly_spending`, `daily_limit`, `balance`) after JWT, body clamp, quota/kill switch and global reservation succeed. A disabled, rate-limited or over-cap chat performs no lookup and no provider call. All four reads use the caller's JWT client (RLS/RPCs); no service-role read, no client-supplied `user_id`, no money/settings RPC and no new migration were added.
+
+The provider receives only rounded, allow-listed `account_facts` labelled untrusted data: masked `•• 1234`, whole-₱100 amounts or the four approved bands, and day/date text. Balance gives only the literal `a balance card is shown to the user`; no figure. Notes, nicknames, biller names, raw account numbers, ids and exact centavos never enter the provider payload. Exact values go only into a server-built `cards` array; a model-supplied `cards` key is rejected by the strict parser. `hide_balance` removes every amount from facts, cards and replies.
+
+Four fixed progress ids were added (`checking_activity`, `checking_spending`, `checking_limits`, `checking_balance`) with fixed labels in code. SSE step frames still contain only `{step}`; labels remain app-owned. The system prompt and frozen fixture now include the `account_facts` boundary and the `cards` prohibition from spec §3.2.
+
+An obvious action request is now refused before any account lookup, so E21 ("Transfer ₱500 to •• 1234") and other-user/secret requests read no caller account data. Mocked cases E11–E21 cover one lookup, exact caller-only card values, rounded facts, injection/nickname exclusion, forced card rejection, hide-balance masking, kill switch/reserve denial and refusal ordering.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 87 passed, 87 total
+Tests:       762 passed, 762 total
+Snapshots:   0 total
+Time:        10.136 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+### NOT VERIFIED — Stage 8R
+
+- NOT VERIFIED — no hosted deployment, real Gemini call, RLS proof against hosted data, device, Maestro or VoiceOver check.
+- NOT VERIFIED — the earlier fallback fix still needs captain redeploy, reason-code log proof and hosted `bantay_chat_messages` source recheck.
+- No push, no PR, no hosted write and no `.env` read. Stage 8T content rewrite is the next stage.
+
+## Stage 8T — Bantay chat content rewrite
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `ec74832` (Stage 8R). Applied `git show phase-8-bantay-chat-design:docs/specs/phase-8-bantay-chat-content.md` to all 11 curated article files, the compiled `chatHelp.ts` articles, `chatConfig.ts` and the prompt fixtures.
+
+All approved articles now use an answer-first `lead` of at most 25 words plus an optional curated `detail` of at most 45 words, with total at most 70 words. Article versions moved from 1 to 2 so the cache key changes. The compiled guide text, compiled `detail` and Taglish variants match the approved copy byte-for-byte; the two unapproved articles keep their statuses and gain no invented Taglish. `daily-limit` uses its card lead and keeps a separate no-card lead; no user-facing "band"/"banda" remains.
+
+The system prompt now carries the exact approved §8T paragraphs: Kada voice, 25/70-word ceilings, plain-language ban on internal labels, detail/card server ownership, and the stricter JSON instruction. The frozen fixture in `bantay_chat_eval.test.ts` was updated to the same text; no guard was weakened. `validateChatModelOutputDetailed` now counts words with an exported `countChatWords` helper, rejects a `reply` over 25 words, rejects a non-string or over-45-word server `detail`, and rejects a combined count over 70 while keeping the strict `reply`/`actions`/`refused` parser and 500-character outer bound. Model-supplied `detail` remains rejected as an extra key.
+
+The server attaches curated `detail` on every approved article path, not only when a lookup card is present. No Show more copy is produced from model text, stored history or card values. Ten mocked eval cases C1–C10 cover answer-first/fidelity, card reference without figures, balance hiding, plain language, Taglish, exact detail, injection exclusion, refusal before lookup and forged model detail. A fixture test checks the word ceilings for every compiled approved article.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@0.1.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 87 passed, 87 total
+Tests:       774 passed, 774 total
+Snapshots:   0 total
+Time:        18.188 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+One earlier `npx jest` run was interrupted by a Jest worker SIGSEGV in `apps/mobile/src/__tests__/activity_filters.test.tsx`; the rerun above completed cleanly. No test was skipped or weakened.
+
+### NOT VERIFIED — Stage 8T
+
+- NOT VERIFIED — no hosted deployment, real Gemini call, device/Maestro/VoiceOver or Show more UI check.
+- NOT VERIFIED — the owner-approved contact details for `09-contact-support.md` are still missing; its status was not changed and it remains unindexed.
+- No push, no PR, no hosted write and no `.env` read. Stage 8V explanation rewrite is queued next.
+
 ## Phase 8 · Fix — Bantay chat layout
 
 Commit: `8b6adc0 Phase 8 · Fix — Bantay chat layout` (standalone, before 8Q).
@@ -495,6 +593,156 @@ npm run check:copy -> PASS Copy audit clean across 199 files (18 justified allow
 - NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering, including the welcome card, composer, card focus stops and announcement timing.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to `ux-reviewer`.
 
+## Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db (current merge)
+
+Merged `phase-8-integration` (`0115265`) into `8886b32 Phase 8 · Fix — Bantay chat quality (language, context, attribution)` with `--no-edit`. Both branches' behaviour was kept. The incoming Show more/footer/chat-polish fixes, minute-limit countdown, compact security timeline and Phase 9 card carousel/labels work are preserved alongside the quality fix's truthful fixed answers, language handling, six-turn history, strict model contract, server-derived actions, source/`used_steps` attribution and Q1–Q30 evals.
+
+Conflict resolutions:
+
+- `apps/mobile/src/__tests__/bantay_chat_screen.test.tsx`: kept the incoming fake-timer minute-limit countdown case and the quality fix's retry-only fallback test. The fallback still has exactly one control (retry) and no injected action; the integration branch's obsolete two-action fallback expectation was dropped because it contradicts the committed quality contract. The composer import keeps only `size` because the incoming layout removed the `spacing.xs` padding assertion.
+- `packages/shared/src/bantay/chatHelp.ts`: kept the card-aware daily-limit leads and all quality details from the current branch, and folded the incoming no-card wording into `textWithoutCard`/`taglishWithoutCard` as short, 25-word-capped leads that say chat cannot show the exact limit here. The exact Filipino no-card timing answer required by Q12 was left unchanged.
+- `docs/agents/STATUS.md` and `PHASE8_REPORT.md`: kept both branches' Now sections and handoff notes.
+- `supabase/functions/_shared/bantay.ts`: the incoming 8V `validateExplainCopy` barrel export was reverted so every file under `supabase/functions` remains byte-identical to deployed `8886b32`. The shared `validateExplainCopy` implementation from the incoming branch is still present in `packages/shared`; it is simply not exposed to deployed functions by this merge.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 89 passed, 89 total
+Tests:       898 passed, 898 total
+Snapshots:   0 total
+Time:        15.579 s
+Ran all test suites in 4 projects.
+EXIT=0
+
+> npm run test:db
+635 passed, 0 failed
+EXIT=0
+
+> npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+EXIT=0
+
+> git diff 8886b32 -- supabase/functions | wc -c
+       0
+```
+
+The 71 lint warnings are pre-existing (0 errors). The first `npm run test:db` run had one failure in `✗ 9H seed: service-role hook creates one debit/credit card per customer` because both customers randomly drew credit-card last4 `0011`; the seed assertion requires distinct last4 values. No test or code was weakened, and the immediate rerun printed `635 passed, 0 failed`.
+
+## Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db (previous merge)
+
+Conflict resolution: `packages/shared/src/bantay/chat.ts` was rebuilt from the app's client (SSE parser, step ids, local card types, `detail`, nested error classification) with the chat-db side's `hide_balance` request field restored in `chatBody`. Card validation rejects negative centavos and drops any card the server marked `hidden`; both the app's `credit`/`debit`/`incoming`/`outgoing` and the deployed server's `in`/`out` directions are accepted, and the mobile card renderer maps `in` to incoming. `packages/shared/src/index.ts` explicitly names the app-facing `BantayChatCard` so both this and the server-built `chatLookups.ts` contract stay exported. `PHASE8_REPORT.md` and `docs/agents/STATUS.md` keep both branches' handoffs.
+
+The deployed function was unchanged at that merge: `git diff 0e93c81 -- supabase/functions` was empty. For the current merge the comparison target is `8886b32`. No migration, money engine, quota or prompt file was edited by this merge resolution.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 72 problems (0 errors, 72 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 88 passed, 88 total
+Tests:       815 passed, 815 total
+Snapshots:   0 total
+Time:        16.372 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+The 72 lint warnings are pre-existing (0 errors, none introduced by the conflict resolution). Stage 8V is not part of this merge; its WIP is stashed as `8V WIP before Phase 9 integration merge` and was intentionally not applied (captain reassigned it).
+
+## Phase 8 · Fix — Bantay chat quality (language, context, attribution)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `22d3d5f Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`. Commit title: `Phase 8 · Fix — Bantay chat quality (language, context, attribution)`.
+
+Implemented the merged quality spec (including the A1/A2/A6 addendum and Q1–Q28) plus the owner's later bug-list item 15. No prompt file, migration, quota SQL, money code or deployed function was edited. `git diff 0e93c81 -- supabase/functions` is empty; the 8V stash remains untouched.
+
+### What changed
+
+- `chatConfig.ts`: 20 topics, three languages, exact fixed identity/model/greeting/abuse/no-match/refusal/fallback copy, six-turn history constant, server-owned action map including `open_change_password`, and a new curated privacy answer in all three languages with the real 24 h chat retention.
+- `chatRedact.ts`: weighted language hints that keep English questions English even when they contain loan words such as `model`; explicit Filipino/Cebuano identity, greeting and privacy-question detection; narrowed guards that never refuse `how do I …` help; sanitised six-turn history.
+- `chatValidator.ts`: strict `{topic,language,reply,refused}` JSON only; no model actions, cards or detail; language/topic/refusal/identity/model checks reject lies and mixed-language output without weakening PII, amount or claimed-action guards.
+- `chatService.ts`: identity, model transparency, privacy and greeting/abuse answers are fixed server-side before any lookup or provider call; history is included as untrusted context; the model decides topic/language only; the server derives one relevant action; `used_steps` records real work and `source` follows the actual producer; no-match is a last resort after a model attempt.
+- `chatHelp.ts`: approved password/limit/lock guides gained proper Filipino and Cebuano leads/details; new approved freeze-card and update-details guides; card-paired answers keep exact figures in the card only.
+- `chat.ts` and `BantayChatScreen.tsx`: allow-listed client contract with `language`, `used_steps`, `topic` and `detail`; `ChangePassword` deep link; captions derived only from `source`; retry shown only on fallback and never together with an action.
+- Tests: Q1–Q30 mocked evals (Q29/Q30 cover item 15), plus helper, service, client/stream, lookup and UI assertions. Every provider answer in these tests is mocked; no key, hosted data or live model call was used.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 72 problems (0 errors, 72 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 88 passed, 88 total
+Tests:       858 passed, 858 total
+Snapshots:   0 total
+Time:        14.155 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+One earlier parallel `npx jest` run was interrupted by an unrelated Jest worker SIGSEGV in `apps/mobile/src/__tests__/cards_screen.test.tsx`; the rerun above passed with no test skipped or guard weakened. All 72 lint warnings are pre-existing.
+
+### NOT VERIFIED — Bantay chat quality fix
+
+- NOT VERIFIED — hosted deployment, real Gemini behaviour, RLS proof, live SSE progress, real cards and hosted message sources. No `.env` read, hosted query/write, push or PR.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type and the visual `Show more` state.
+- NOT VERIFIED — AI/Security/UI reviewer sign-off. The quality fix changes source and shared contracts; captain must redeploy the function after review so the server and app agree.
+- The quota-refund fix was stashed for this merge and restored afterwards; the follow-up section below records it.
+
 ## Phase 8 · Fix — compact Bantay security timeline
 
 Commit: `Phase 8 · Fix — compact Bantay security timeline` (this commit), on top of merge `f08f942` (`Phase 8 · Merge — phase-8-bantay-chat-ui (chat polish)`).
@@ -521,3 +769,131 @@ npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allow
 - NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
 - NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
+
+## Phase 8 · Fix — chat quota counts only AI answers
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `32ebf63 Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`. Commit title: `Phase 8 · Fix — chat quota counts only AI answers`.
+
+### What changed
+
+- Added `supabase/migrations/20261130400000_phase8_chat_quota_refund.sql` (new migration; no applied migration was edited). It sets both the singleton config values and the column defaults to `per_user_daily_cap = 200`, `per_minute_cap = 10`, `daily_global_cap = 2000`.
+- Replaced `bantay_chat_check_quota(uuid)` with a kill-switch/read-only check. It no longer inserts a request row or increments daily/global counters. Disabled or missing config still fails closed.
+- Replaced `bantay_chat_reserve_model_call(uuid)` with one atomic check-and-reserve for the Asia/Manila daily cap, rolling-minute cap and global daily cap. It locks the config row, returns `reservation_id`, and consumes all three counters only when a provider attempt is actually allowed. Denied reservations consume nothing.
+- Added service-role-only `bantay_chat_refund_model_call(uuid, uuid)`. It is atomic, idempotent by reservation id and caller-scoped; it derives the day from the reservation timestamp, so a Manila midnight does not refund against the wrong day. Repeated and cross-user refunds return `refunded: false` without changing counters.
+- Expanded `bantay_chat_messages.source` to accept the quality fix's `curated` and `card` values. This constraint was required by the already committed `8886b32` and is explicitly included here so the stored answers do not fail.
+- `chatService.ts` now skips reservations entirely for fixed, guide, article and refusal answers. A model-backed caller-only lookup still reserves before reading account data. Every provider attempt is preceded by a reservation; failed HTTP/parse/timeout attempts are refunded before a permitted retry. A successful text response keeps the slot only until validation; validation failure, no-match, model refusal, missing API key and any other non-delivered-AI outcome refund it. The remaining quota in the response reflects the refund.
+- Updated the service, eval and lookups Jest mocks plus PGlite checks for the new RPC contract, non-consuming checks, all three caps, atomic refund, idempotency, ACLs and the expanded source constraint.
+
+The deployed Edge Function remains byte-identical: `git diff 32ebf63 -- supabase/functions` produced zero bytes (the merge itself was also verified against `8886b32`). No prompt file, money code, applied migration, hosted write, push, PR or `.env` read was made. The 8V stash remains untouched.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest --runInBand
+Test Suites: 89 passed, 89 total
+Tests:       902 passed, 902 total
+Snapshots:   0 total
+Time:        28.039 s
+Ran all test suites in 4 projects.
+EXIT=0
+
+> npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+EXIT=0
+```
+
+The 71 lint warnings are pre-existing (0 errors, none introduced by this fix). One parallel Jest run on the merged tree hit an unrelated `receipt_screen.test.tsx` timing failure; the clean serial run above passed with no test skipped or weakened.
+
+Local database behaviour (`npm run test:db`, EXIT=0):
+
+```text
+✓ 8N config defaults fail closed with 200/10/2000 caps
+✓ 8N quota check reports the full daily allowance without consuming it — {"reason":null,"allowed":true,"day_count":0,"minute_count":0,"quota_remaining":200}
+✓ 8N curated/fallback checks never consume daily, minute or global counters — {"requests":0,"daily":0,"global":0}
+✓ 8N model reservations enforce the rolling-minute cap atomically
+✓ 8N each allowed reservation consumes all three counters — {"requests":2,"daily":2,"global":2}
+✓ 8N refund returns the minute, daily and global slots — {"refunded":{"refunded":true,"model_calls":1,"quota_remaining":199},"counters":{"requests":1,"daily":1,"global":1}}
+✓ 8N a repeated refund is a no-op
+✓ 8N refund cannot undo another user reservation
+✓ 8N per-user daily cap is enforced in Asia/Manila days
+✓ 8N global provider cap reserves atomically before the call
+✓ 8N a rejected global reservation does not increment the counter
+✓ 8N refund frees a global slot for a later AI answer
+✓ 8N customers cannot call quota, reservation or refund RPCs — permission denied for function bantay_chat_check_quota permission denied for function bantay_chat_reserve_model_call permission denied for function bantay_chat_refund_model_call
+✓ 8N curated and card answer sources are storable — ["card","curated",null]
+
+640 passed, 0 failed
+```
+
+An earlier PGlite run failed one check because `SELECT INTO` nulled `coalesce()` when no usage row existed; the migration now uses scalar subqueries for those counters. On the merged tree, several PGlite runs hit pre-existing 9H assertions that require freshly generated card last4 values to differ from earlier ones; random collisions caused those failures. The clean run above passed all checks with no test weakened or skipped.
+
+### NOT VERIFIED — chat quota fix
+
+- NOT VERIFIED — hosted migration apply, live RPC behaviour and redeploy. The live `bantay-chat` function must be deployed with this shared service version before it can call `bantay_chat_refund_model_call`.
+- NOT VERIFIED — real Gemini calls, real provider failures, hosted counters, RLS proof, live SSE and live cards. All model calls in this work were mocked; no hosted query/write or `.env` read was made.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and security/AI/UI reviewer sign-off.
+- NOT VERIFIED — earlier fallback-fix redeploy/log proof remains owed by captain. No push and no PR were made.
+
+## Phase 8 · Stage 8Z — Bantay trust answers
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `17d4022 Phase 8 · Fix — chat quota counts only AI answers`. Commit: this commit, `Phase 8 · Stage 8Z — Bantay trust answers`. Source copy: `git show phase-8-bantay-chat-design:docs/specs/phase-8-bantay-trust-content.md` (`fd49388`).
+
+### What changed
+
+- Added the eight approved trust article specs `12-bank-hacked.md` through `19-play-money.md` under `docs/specs/bantay-help/`, then compiled them into `BANTAY_CHAT_ARTICLES`. Every article is version 1, has intents in English, Filipino and Cebuano, has no card, and keeps the exact approved lead/detail strings. `open_bantay` is attached only to `never-move-money` and `protective-freeze`; the other six use `[]`.
+- Added `packages/shared/src/bantay/chatNotice.ts`: frozen `notice: { title, body, language }` copy from spec §2.1 for all three languages, with a strict normalizer that drops any changed or invented notice.
+- `chatService.ts` now calls the caller-scoped, read-only `get_bank_status()` RPC once, lazily, from `finish()`. That is after message validation, auth, session, quota/kill-switch and any reservation gate. Error, missing/non-object data, thrown RPCs and `active !== true` all fail closed: no notice. `active === true` adds the server-owned notice in the final answer language, never appends it to `reply`, and never changes `source`, `used_steps`, `actions`, `detail`, cards or quota.
+- `chat.ts` carries the optional `notice` through client normalization; `normalizeBantayChatNotice` canonicalises it to the frozen strings, so spoofed or partial notice data is dropped. The strict model parser still rejects a model-supplied `notice` key into the fixed fallback, and the frozen provider prompt contains no incident instructions.
+- `BantayChatScreen.tsx` renders the notice above the answer with `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, a `bantay-chat-incident-notice` test id, and announces the notice before the answer. Daily-limit answers keep the notice too, with the notice announced before the limit copy.
+- Added `bantay_chat_trust.test.ts` for all three-language word ceilings, anti-scam copy, article actions, auth gating, caller-scoped/no-parameter status read, active/inactive/error/unavailable notice states, unchanged KB answers for the four incident topics, no incident copy in the provider payload, strict model rejection and client canonicalisation. Updated the eval helper so the status RPC is logged once and its three no-lookup cases expect exactly that read. Added two RNTL cases for notice order/announcement and for notice above a daily-limit answer.
+- No migration, dependency, prompt file, money-engine code, applied migration or `supabase/functions` file was changed. `git diff 8886b32 -- supabase/functions | wc -c` produced `0`.
+
+### Real command output
+
+```text
+npm run typecheck          EXIT=0
+npm run lint               EXIT=0  ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check       EXIT=0  All matched files use Prettier code style!
+npx jest --runInBand       EXIT=0  Test Suites: 90 passed, 90 total
+                                   Tests:       917 passed, 917 total
+npm run test:db            EXIT=0  640 passed, 0 failed
+npm run check:copy         EXIT=0  PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+git diff 8886b32 -- supabase/functions | wc -c = 0
+```
+
+Focused rerun during development:
+
+```text
+Test Suites: 6 passed, 6 total
+Tests:       157 passed, 157 total
+Snapshots:   0 total
+Ran all test suites matching packages/shared/src/__tests__/bantay_chat_trust.test.ts|packages/shared/src/__tests__/bantay_chat_eval.test.ts|packages/shared/src/__tests__/bantay_chat_service.test.ts|packages/shared/src/__tests__/bantay_chat_helpers.test.ts|packages/shared/src/__tests__/bantay_chat_client.test.ts|apps/mobile/src/__tests__/bantay_chat_screen.test.tsx in 2 projects.
+```
+
+The 71 lint warnings are pre-existing (0 errors, none introduced by this stage). The earlier targeted run caught two test-harness issues: the eval wrapper double-logged the new status RPC, and the mobile assertion looked at the first announcement (the writing step) instead of the answer-time announcement. Both were fixed in tests; no product guard or skip was weakened.
+
+### NOT VERIFIED — Stage 8Z
+
+- NOT VERIFIED — no hosted query, write, config change, deploy or `.env` read. The live `get_bank_status()` RPC, admin incident control and real bank-wide money-pause enforcement are a separate captain-approved backend change; this stage only codes against that contract with mocks.
+- NOT VERIFIED — real Gemini behaviour, live SSE/cards, hosted quota, RLS proof and incident notice against a hosted active status. All model and status calls were mocked.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and the incident alert rendering on a real device.
+- NOT VERIFIED — security, AI and UX reviewer sign-off. No push and no PR were made.

@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react-native';
-import { size } from '@davao-bank/shared';
+import { BANTAY_CHAT_INCIDENT_NOTICES, size } from '@davao-bank/shared';
 
 let mockHideBalance = false;
 jest.mock('../context/SettingsContext', () => ({
@@ -423,7 +423,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       okResult(
         {
           reply: "Here's your balance. The card shows your accounts.",
-          source: 'article',
+          source: 'card',
           cards: ACCOUNT_CARDS,
           actions: [],
         },
@@ -445,7 +445,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(screen.getByText('₱9,876.54')).toBeTruthy();
   });
 
-  it('uses the alerts tag only when a real alert check ran and no guide or card applies', async () => {
+  it('never infers a source caption from progress steps', async () => {
     mockSendStreaming.mockResolvedValueOnce(
       okResult({ source: 'ai' }, ['reading_alerts', 'writing'])
     );
@@ -455,10 +455,11 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
 
-    expect(await screen.findByText(CHAT_ALERTS_SOURCE_TAG)).toBeTruthy();
+    expect(await screen.findByLabelText(ANSWER_LABEL)).toBeTruthy();
+    expect(screen.queryByText(CHAT_ALERTS_SOURCE_TAG)).toBeNull();
     expect(screen.queryByText(CHAT_SOURCE_CAPTION)).toBeNull();
     expect(screen.queryByText(CHAT_CARD_SOURCE_TAG)).toBeNull();
-    expect(screen.getAllByText(CHAT_ALERTS_SOURCE_TAG)).toHaveLength(1);
+    expect(screen.queryByTestId('bantay-chat-source')).toBeNull();
   });
 
   it('shows the offline banner with one 44 pt retry and clears it on reconnect', async () => {
@@ -604,7 +605,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     }
   });
 
-  it('offers exactly two UI actions for a fixed fallback answer', async () => {
+  it('offers retry only for a fixed fallback answer and no injected action', async () => {
     mockSendStreaming.mockResolvedValueOnce(
       okResult({ source: 'fallback', reply: CHAT_FALLBACK_COPY, actions: [] })
     );
@@ -615,13 +616,90 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     );
 
     expect(await screen.findByText(/I can't answer that right now\./)).toBeTruthy();
-    expect(screen.getByTestId('bantay-chat-actions')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: CHAT_TRY_AGAIN_LABEL })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Open Bantay' })).toBeTruthy();
+    const controls = within(screen.getByTestId('bantay-chat-actions'));
+    expect(controls.getAllByRole('button')).toHaveLength(1);
+    expect(controls.getByRole('button', { name: CHAT_TRY_AGAIN_LABEL })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: CHAT_ACTION_LABELS.open_bantay })
+    ).toBeNull();
+    Object.values(CHAT_ACTION_LABELS).forEach((label) =>
+      expect(screen.queryByRole('button', { name: label })).toBeNull()
+    );
     expect(screen.queryByText(/secret|provider|database|rate_limited/i)).toBeNull();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Open Bantay' }));
-    expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
+  it.each([
+    {
+      source: 'ai',
+      actions: ['open_bantay'],
+      shown: [CHAT_ACTION_LABELS.open_bantay],
+      hidden: [CHAT_ACTION_LABELS.open_activity],
+    },
+    {
+      source: 'article',
+      actions: ['open_activity'],
+      shown: [CHAT_ACTION_LABELS.open_activity],
+      hidden: [CHAT_ACTION_LABELS.open_bantay],
+    },
+    {
+      source: 'curated',
+      actions: [],
+      shown: [],
+      hidden: [CHAT_ACTION_LABELS.open_bantay],
+    },
+    {
+      source: 'card',
+      actions: ['open_bantay', 'open_activity'],
+      shown: [CHAT_ACTION_LABELS.open_bantay],
+      hidden: [CHAT_ACTION_LABELS.open_activity],
+    },
+    {
+      source: 'refusal',
+      actions: [],
+      shown: [],
+      hidden: [CHAT_ACTION_LABELS.open_bantay],
+    },
+  ])(
+    'renders retry-free, at-most-one actions for $source answers',
+    async ({ source, actions, shown, hidden }) => {
+      mockSendStreaming.mockResolvedValueOnce(okResult({ source, actions }));
+
+      await render(<BantayChatScreen />);
+      await fireEvent.press(
+        screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
+      );
+
+      expect(await screen.findByLabelText(ANSWER_LABEL)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: CHAT_TRY_AGAIN_LABEL })).toBeNull();
+      const actionRow = screen.queryByTestId('bantay-chat-actions');
+      if (shown.length === 0) {
+        expect(actionRow).toBeNull();
+      } else {
+        expect(within(actionRow!).getAllByRole('button')).toHaveLength(1);
+        shown.forEach((label) =>
+          expect(screen.getByRole('button', { name: label })).toBeTruthy()
+        );
+      }
+      hidden.forEach((label) =>
+        expect(screen.queryByRole('button', { name: label })).toBeNull()
+      );
+    }
+  );
+
+  it('routes the server Change password action to ChangePassword', async () => {
+    expect(CHAT_ACTION_LABELS.open_change_password).toBe('Change password');
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({ source: 'ai', actions: ['open_change_password'] })
+    );
+
+    await render(<BantayChatScreen />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
+    );
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Change password' }));
+    expect(mockNavigate).toHaveBeenCalledWith('ChangePassword');
   });
 
   it('keeps the draft and one bubble on send failure, then retries in place', async () => {
@@ -773,7 +851,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     });
     expect(await screen.findByLabelText(ANSWER_LABEL)).toBeTruthy();
 
-    expect(Object.keys(CHAT_ACTION_LABELS)).toHaveLength(7);
+    expect(Object.keys(CHAT_ACTION_LABELS)).toHaveLength(8);
     expect(Object.values(CHAT_ACTION_LABELS)).toEqual([
       'Open Bantay',
       'Security settings',
@@ -782,6 +860,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       'Pay bills',
       'Scheduled payments',
       'Contact support',
+      'Change password',
     ]);
   });
 
@@ -801,14 +880,17 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
         source: 'article',
         steps: ['reading_alerts'],
       })
-    ).toBe(CHAT_CARD_SOURCE_TAG);
+    ).toBe(CHAT_SOURCE_CAPTION);
+    expect(formatBantayChatSourceTag({ source: 'card' })).toBe(CHAT_CARD_SOURCE_TAG);
+    expect(formatBantayChatSourceTag({ source: 'curated' })).toBeNull();
     expect(
       formatBantayChatSourceTag({ source: 'article', steps: ['reading_alerts'] })
     ).toBe(CHAT_SOURCE_CAPTION);
-    expect(formatBantayChatSourceTag({ source: 'ai', steps: ['reading_alerts'] })).toBe(
-      CHAT_ALERTS_SOURCE_TAG
-    );
+    expect(
+      formatBantayChatSourceTag({ source: 'ai', steps: ['reading_alerts'] })
+    ).toBeNull();
     expect(formatBantayChatSourceTag({ source: 'fallback' })).toBeNull();
+    expect(formatBantayChatSourceTag({ source: 'refusal' })).toBeNull();
 
     const now = Date.now();
     expect(formatChatDayLabel(now, now)).toBe('Today');
@@ -816,6 +898,13 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(shouldShowChatTime(now, now - 4 * 60 * 1000)).toBe(false);
     expect(shouldShowChatTime(now, now - 5 * 60 * 1000)).toBe(true);
     expect(formatChatTime(now)).toMatch(/^\d{1,2}:\d{2} (AM|PM)$/);
+  });
+
+  it('captions only from source, ignoring reading_alerts steps', () => {
+    expect(
+      formatBantayChatSourceTag({ source: 'curated', steps: ['reading_alerts'] })
+    ).toBeNull();
+    expect(formatBantayChatSourceTag({ source: 'card' })).toBe(CHAT_CARD_SOURCE_TAG);
   });
 
   it('opens the fixed support sheet for open_support without navigating', async () => {
@@ -909,5 +998,72 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     ).toBeTruthy();
     expect(screen.queryByTestId('bantay-chat-cards')).toBeNull();
     expect(screen.queryByTestId('bantay-chat-limit')).toBeNull();
+  });
+
+  it('renders the server incident notice above the answer and announces it first', async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    const notice = BANTAY_CHAT_INCIDENT_NOTICES.english;
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({
+        reply:
+          'Transfers can be paused if your account is locked, Bantay froze it, or staff are checking a bank-wide issue.',
+        source: 'article',
+        actions: [],
+        notice: { ...notice, language: 'english' },
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await sendFromComposer('Why are transfers paused?');
+
+    const noticeView = await screen.findByTestId('bantay-chat-incident-notice');
+    expect(noticeView.props.accessibilityRole).toBe('alert');
+    expect(within(noticeView).getByText(notice.body)).toBeTruthy();
+    const siblings = React.Children.toArray(
+      (noticeView.parent as unknown as { props: { children?: React.ReactNode } }).props
+        .children
+    ) as React.ReactElement<{ testID?: string }>[];
+    expect(siblings[0]?.props.testID).toBe('bantay-chat-incident-notice');
+    expect(siblings[1]?.props.testID).toBe('bantay-chat-answer');
+    const announcements = announce.mock.calls.map(([message]) => String(message));
+    const noticeIndex = announcements.findIndex((message) =>
+      message.includes(notice.body)
+    );
+    expect(noticeIndex).toBeGreaterThan(-1);
+    expect(announcements[noticeIndex]).toContain(notice.title);
+    expect(announcements[noticeIndex]?.indexOf(notice.body)).toBeLessThan(
+      announcements[noticeIndex]?.indexOf('Transfers can be paused') ?? -1
+    );
+    announce.mockRestore();
+  });
+
+  it('still shows the server notice above a daily-limit answer', async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    const notice = BANTAY_CHAT_INCIDENT_NOTICES.english;
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({
+        quota_remaining: 0,
+        reply: 'Daily limit reached.',
+        actions: [],
+        notice: { ...notice, language: 'english' },
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await sendFromComposer('Why are transfers paused?');
+
+    const noticeView = await screen.findByTestId('bantay-chat-incident-notice');
+    expect(within(noticeView).getByText(notice.body)).toBeTruthy();
+    const announcements = announce.mock.calls.map(([message]) => String(message));
+    expect(
+      announcements.findIndex((message) => message.includes(notice.body))
+    ).toBeLessThan(
+      announcements.findIndex((message) => message.includes("today's chat limit"))
+    );
+    announce.mockRestore();
   });
 });

@@ -2,12 +2,11 @@
 id: hide-balance
 title: Hide balances
 status: approved
-version: 1
+version: 2
 intents: [hide balance, privacy, show balance, how do i hide my balance]
 action: open_profile_security
-taglish: 'Sa Profile, ablihi ang Settings ug i-on ang Hide balances. Matago ang amounts sa tibuok app. Mahimo nimo kining i-off pag-usab sa samang dapit. Ang Bantay chat naggamit lang og bands, busa wala kini magpakita og exact balance.'
+lead: 'Hide balances keeps amounts private across the app.'
+detail: 'Turn it on in Profile, then Settings, and off in the same place. Bantay chat hides amounts too; any card shown follows this setting.'
+taglish: 'Ang Hide balances nagtago sa amounts sa tibuok app.'
+detailTaglish: 'I-on kini sa Profile, dayon Settings, ug i-off sa samang dapit. Gitago usab sa Bantay chat ang amounts; ang bisan unsang card nagsunod niini.'
 ---
-
-In Profile, open Settings and turn on Hide balances. Amounts are masked across the app.
-You can turn it off at any time in the same place. Bantay chat only uses bands, so it never
-shows an exact balance.

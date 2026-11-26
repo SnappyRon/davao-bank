@@ -34,6 +34,7 @@ import {
   normalizeBantayChatMessage,
   type BantayChatActionId,
   type BantayChatCard,
+  type BantayChatNotice,
   type BantayChatSource,
   type BantayChatStepId,
 } from '@davao-bank/shared';
@@ -125,6 +126,7 @@ export const CHAT_ACTION_LABELS: Record<BantayChatActionId, string> = {
   open_bills: 'Pay bills',
   open_schedules: 'Scheduled payments',
   open_support: 'Contact support',
+  open_change_password: 'Change password',
 };
 
 type ChatMessageStatus = 'sending' | 'sent' | 'failed';
@@ -141,6 +143,7 @@ interface ChatMessage {
   actions?: BantayChatActionId[];
   steps?: BantayChatStepId[];
   cards?: BantayChatCard[];
+  notice?: BantayChatNotice;
   createdAt: number;
   detailExpanded?: boolean;
 }
@@ -151,15 +154,13 @@ interface SourceTagInput {
   steps?: readonly BantayChatStepId[];
 }
 
-/** Exactly one source caption per answer, using the spec's priority order. */
-export function formatBantayChatSourceTag({
-  cards,
-  source,
-  steps,
-}: SourceTagInput): string | null {
-  if (cards?.length) return CHAT_CARD_SOURCE_TAG;
-  if (source === 'article') return CHAT_SOURCE_CAPTION;
-  if (steps?.includes('reading_alerts')) return CHAT_ALERTS_SOURCE_TAG;
+/**
+ * At most one caption, chosen only from the server-provided source. Steps (and
+ * `used_steps`) are progress/attribution data; they never imply a caption.
+ */
+export function formatBantayChatSourceTag(input: SourceTagInput): string | null {
+  if (input.source === 'card') return CHAT_CARD_SOURCE_TAG;
+  if (input.source === 'article') return CHAT_SOURCE_CAPTION;
   return null;
 }
 
@@ -491,6 +492,7 @@ export function BantayChatScreen() {
             actions: daily ? [] : response.actions,
             steps: result.steps,
             cards: response.cards,
+            notice: response.notice,
             question: message,
             status: 'sent',
             createdAt: Date.now(),
@@ -499,13 +501,15 @@ export function BantayChatScreen() {
         if (!retryId && draft === message) setDraft('');
         setMinuteRetryAt(null);
         setMinuteRemaining(0);
+        const notice = response.notice;
         if (daily) {
           setLimit('daily');
+          if (notice) announce(`${notice.title}. ${notice.body}`);
           announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
         } else {
           setLimit('none');
           announcedRef.current = null;
-          announce(answer);
+          announce(notice ? `${notice.title}. ${notice.body} ${answer}` : answer);
         }
         return;
       }
@@ -608,6 +612,9 @@ export function BantayChatScreen() {
           break;
         case 'open_support':
           setSupportVisible(true);
+          break;
+        case 'open_change_password':
+          navigation.navigate('ChangePassword');
           break;
       }
     },
@@ -1040,33 +1047,23 @@ export function BantayChatScreen() {
             onPress: () => void;
           }> = [];
           if (message.source === 'fallback') {
+            // A fallback has exactly one control: retry. Never combine it with
+            // an action or inject one the server did not send.
             actionItems.push({
               key: 'ui-retry',
               label: CHAT_TRY_AGAIN_LABEL,
               onPress: () => void sendMessage(message.question ?? message.text),
             });
-          }
-          (message.actions ?? []).slice(0, 2).forEach((action) => {
-            if (!actionItems.some((item) => item.key === action)) {
+          } else {
+            // All other answers show at most one server-provided action.
+            (message.actions ?? []).slice(0, 1).forEach((action) => {
               actionItems.push({
                 key: action,
                 label: CHAT_ACTION_LABELS[action],
                 onPress: () => handleAction(action),
               });
-            }
-          });
-          if (
-            message.source === 'fallback' &&
-            actionItems.length < 2 &&
-            !actionItems.some((item) => item.key === 'open_bantay')
-          ) {
-            actionItems.push({
-              key: 'open_bantay',
-              label: CHAT_ACTION_LABELS.open_bantay,
-              onPress: () => handleAction('open_bantay'),
             });
           }
-          if (actionItems.length > 2) actionItems.length = 2;
 
           const combinedLabel = [
             'Bantay says:',
@@ -1092,6 +1089,31 @@ export function BantayChatScreen() {
                 resizeMode="contain"
               />
               <View style={[styles.assistantColumn, { maxWidth: assistantMaxWidth }]}>
+                {message.notice ? (
+                  <View
+                    style={styles.noticeBubble}
+                    accessible
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                    accessibilityLabel={`Bank notice: ${message.notice.title}. ${message.notice.body}`}
+                    testID="bantay-chat-incident-notice"
+                  >
+                    <Text
+                      variant="bodyStrong"
+                      color={colors.warning}
+                      maxFontSizeMultiplier={TEXT_SCALE}
+                    >
+                      {message.notice.title}
+                    </Text>
+                    <Text
+                      variant="body"
+                      color={colors.ink}
+                      maxFontSizeMultiplier={TEXT_SCALE}
+                    >
+                      {message.notice.body}
+                    </Text>
+                  </View>
+                ) : null}
                 <View
                   style={styles.assistantBubble}
                   testID="bantay-chat-answer"
@@ -1338,6 +1360,14 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+  },
+  noticeBubble: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    borderRadius: radius.md,
+    backgroundColor: colors.warningLight,
   },
   avatar: {
     width: 24,

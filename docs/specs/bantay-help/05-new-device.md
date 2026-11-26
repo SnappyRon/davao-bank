@@ -2,12 +2,11 @@
 id: new-device
 title: A new device signed in
 status: approved
-version: 1
+version: 2
 intents: [new device, unknown device, device i dont know]
 action: open_bantay
-taglish: "Nagrekord ang Bantay og bag-ong device kung mag-sign in ka sa phone nga wala pa nimo gigamit kaniadto. Ablihi ang Bantay aron makita ang event. Piliya ang It was me kung imo kini, o Not me kung i-lock ang account ug magbukas og case. Wala'y full device details nga ipakita sa chat."
+lead: 'Review the new sign-in in Bantay.'
+detail: 'Choose It was me to trust the device, or Not me to lock your account and open a case. Chat never shows full device details.'
+taglish: 'Susiha ang bag-ong sign-in sa Bantay.'
+detailTaglish: 'Pilia ang It was me aron ma-trust ang device, o Not me aron ma-lock ang account ug maablihan og case. Wala ipakita sa chat ang tibuok details sa device.'
 ---
-
-Bantay records a new device when you sign in on a phone you have not used before. Open
-Bantay to review the event. Choose It was me to trust the device, or Not me to lock your
-account and open a case. Bantay never shows full device details in chat.

@@ -219,7 +219,9 @@ function ActivityLine({
   hidden: boolean;
 }) {
   const direction =
-    item.direction === 'credit' || item.direction === 'incoming'
+    item.direction === 'credit' ||
+    item.direction === 'incoming' ||
+    item.direction === 'in'
       ? 'incoming'
       : 'outgoing';
   return (
