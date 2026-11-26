@@ -2,13 +2,16 @@ import {
   ALLOWED_TARGETS,
   TARGET_GUARD_MESSAGE,
   DrillStep,
+  errorCode,
   guardDrillTarget,
   manilaTime,
   parseCommand,
   parseIntensity,
   parseSteps,
+  redactDiagnostic,
   runDrillSteps,
   safeError,
+  selectDrillSteps,
   statusLabel,
   transition,
 } from '../lib/drill-core';
@@ -95,6 +98,28 @@ describe('Bantay drill input and state validation', () => {
       'Step timed out. No further action taken.'
     );
   });
+
+  it('derives only safe short error codes and redacts terminal diagnostics', () => {
+    expect(errorCode({ status: 401, name: 'FunctionsHttpError' })).toBe(
+      '401 unauthorized'
+    );
+    expect(errorCode({ code: '42501', message: 'permission denied for table x' })).toBe(
+      '42501 permission denied'
+    );
+    expect(errorCode({ name: 'FunctionsFetchError', message: 'fetch failed' })).toBe(
+      'fetch failed'
+    );
+    expect(errorCode(new Error('secret token abc'))).toBeNull();
+    expect(
+      redactDiagnostic(
+        '{"error":"bad key=SUPERSECRET token=eyJabc.def.ghi for test-customer-a@davaobank.ph"}'
+      )
+    ).not.toContain('SUPERSECRET');
+    expect(redactDiagnostic('email=test-customer-a@davaobank.ph')).toContain('[email]');
+    expect(redactDiagnostic('Authorization: Bearer abc.def.ghi')).not.toContain(
+      'abc.def.ghi'
+    );
+  });
 });
 
 describe('Bantay drill step runner', () => {
@@ -116,6 +141,33 @@ describe('Bantay drill step runner', () => {
       ...overrides,
     };
   };
+
+  it('uses only server-parsed step ids, in fixed numeric order', async () => {
+    const unused = jest.fn(async () => ({
+      status: 'attempted' as const,
+      detail: 'unused',
+    }));
+    const steps = [makeStep(5, unused), makeStep(1, unused), makeStep(3, unused)];
+    const selected = selectDrillSteps(steps, [5, 3]);
+    expect(selected.map((step) => step.id)).toEqual([3, 5]);
+
+    const ran = jest.fn(async () => ({ status: 'attempted' as const, detail: 'ok' }));
+    const summary = await runDrillSteps(
+      selectDrillSteps(
+        [
+          makeStep(
+            1,
+            jest.fn(async () => ({ status: 'attempted', detail: 'step 1' }))
+          ),
+          makeStep(3, ran),
+        ],
+        [3]
+      ),
+      control()
+    );
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(summary.results.map((row) => row.id)).toEqual([3]);
+  });
 
   it('runs steps sequentially in fixed numeric order', async () => {
     const order: string[] = [];
@@ -232,26 +284,32 @@ describe('Bantay drill step runner', () => {
     expect(total.requests).toBe(20);
   });
 
-  it('records a safe error and stops the sequence when a mock step fails', async () => {
+  it('records a safe error with its code and continues to the next step', async () => {
     const later = jest.fn(async () => ({
       status: 'attempted' as const,
-      detail: 'never',
+      detail: 'still ran',
     }));
     const summary = await runDrillSteps(
       [
         makeStep(
           1,
           jest.fn(async () => {
-            throw new Error('secret token abc');
+            throw {
+              status: 401,
+              name: 'FunctionsHttpError',
+              message: 'Edge Function returned a non-2xx status code',
+            };
           })
         ),
         makeStep(2, later),
       ],
       control()
     );
-    expect(later).not.toHaveBeenCalled();
+    expect(later).toHaveBeenCalledTimes(1);
     expect(summary.status).toBe('error');
     expect(summary.results[0].detail).toBe('Request failed. Details withheld.');
+    expect(summary.results[0].code).toBe('401 unauthorized');
+    expect(summary.results[1].status).toBe('attempted');
   });
 
   it('gives each step a pause gate that is checked before every request', async () => {
@@ -276,10 +334,10 @@ describe('Bantay drill step runner', () => {
     expect(waitForResume).toHaveBeenCalledTimes(2);
   });
 
-  it('ends a step at the 45-second budget without starting the next step', async () => {
+  it('ends a step at its time budget and still starts the next step', async () => {
     const later = jest.fn(async () => ({
       status: 'attempted' as const,
-      detail: 'never',
+      detail: 'still ran',
     }));
     const summary = await runDrillSteps(
       [
@@ -296,8 +354,9 @@ describe('Bantay drill step runner', () => {
       ],
       control({ maxStepMs: 5 })
     );
-    expect(later).not.toHaveBeenCalled();
+    expect(later).toHaveBeenCalledTimes(1);
     expect(summary.status).toBe('error');
     expect(summary.results[0].detail).toBe('Step timed out. No further action taken.');
+    expect(summary.results[1].status).toBe('attempted');
   });
 });

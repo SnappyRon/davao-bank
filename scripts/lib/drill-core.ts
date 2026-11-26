@@ -70,6 +70,18 @@ export function parseSteps(input: unknown): ParseResult<number[]> {
   return { ok: true, value: [...steps].sort((a, b) => a - b) };
 }
 
+/**
+ * Server-side step selection. The page is untrusted: only ids parsed from its
+ * command are allowed through, in fixed numeric order.
+ */
+export function selectDrillSteps(
+  steps: readonly DrillStep[],
+  selectedIds: readonly number[]
+): DrillStep[] {
+  const selected = new Set(selectedIds);
+  return steps.filter((step) => selected.has(step.id)).sort((a, b) => a.id - b.id);
+}
+
 export type Intensity = 'standard' | 'minimal';
 
 export function parseIntensity(input: unknown): ParseResult<Intensity> {
@@ -138,6 +150,8 @@ export type StepResult = {
   name: string;
   status: StepResultStatus;
   detail: string;
+  /** Safe, short error code for the timeline (for example "401 unauthorized"). */
+  code?: string;
   requests: number;
   at: string;
 };
@@ -215,6 +229,93 @@ export function safeError(error: unknown): string {
   return 'Request failed. Details withheld.';
 }
 
+const SAFE_TOKENS: Record<string, string> = {
+  '400': 'bad request',
+  '401': 'unauthorized',
+  '403': 'forbidden',
+  '404': 'not found',
+  '405': 'method not allowed',
+  '429': 'rate limited',
+  '500': 'server error',
+  '502': 'bad gateway',
+  '503': 'unavailable',
+};
+
+function safeToken(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isInteger(value)) return String(value);
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text || text.length > 64 || !/^[A-Za-z0-9_.:-]+$/.test(text)) return null;
+  return text;
+}
+
+function safeReason(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const lower = value.toLowerCase();
+  const known = [
+    'unauthorized',
+    'forbidden',
+    'not found',
+    'bad request',
+    'method not allowed',
+    'rate limited',
+    'server error',
+    'network unavailable',
+    'fetch failed',
+    'invalid request',
+    'function not configured',
+    'permission denied',
+    'locked',
+    'timed out',
+    'timeout',
+  ];
+  return known.find((word) => lower.includes(word)) ?? null;
+}
+
+/** A short, non-secret error label for the timeline, never raw backend text. */
+export function errorCode(error: unknown): string | null {
+  const record: Record<string, unknown> =
+    typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : {};
+  const context: Record<string, unknown> =
+    typeof record.context === 'object' && record.context !== null
+      ? (record.context as Record<string, unknown>)
+      : {};
+  const status = safeToken(record.status ?? context.status);
+  const code = safeToken(record.code ?? context.code);
+  const rawName = safeToken(record.name);
+  const name = rawName && rawName.toLowerCase() !== 'error' ? rawName : null;
+  const reason = safeReason(record.message ?? context.message);
+
+  if (status) {
+    return `${status} ${SAFE_TOKENS[status] ?? reason ?? code ?? name ?? 'error'}`;
+  }
+  if (code && reason) return `${code} ${reason}`;
+  return code ?? reason ?? name;
+}
+
+/**
+ * Redact terminal-only diagnostics. Emails, JWT/API-key shapes and key=value
+ * secrets are replaced; headers and request bodies are never passed in.
+ */
+export function redactDiagnostic(value: unknown): string {
+  const raw =
+    typeof value === 'string'
+      ? value
+      : value === null || value === undefined
+        ? ''
+        : JSON.stringify(value);
+  return raw
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[token]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    .replace(
+      /\b(password|passwd|pwd|secret|token|apikey|api_key|authorization|cookie|key)\s*[=:]\s*["']?[^,\s}]+/gi,
+      '$1=[redacted]'
+    )
+    .replace(/\b[0-9a-f]{32,}\b/gi, '[redacted]')
+    .slice(0, 300);
+}
+
 export function manilaTime(date = new Date()): string {
   return new Intl.DateTimeFormat('en-PH', {
     timeZone: 'Asia/Manila',
@@ -236,6 +337,7 @@ export async function runDrillSteps(
 ): Promise<RunSummary> {
   const results: StepResult[] = [];
   let requests = 0;
+  let hadError = false;
   const ordered = [...steps].sort((a, b) => a.id - b.id);
   const stopped = () => control.signal.aborted || control.isStopped();
 
@@ -288,16 +390,20 @@ export async function runDrillSteps(
     };
 
     let outcome: StepOutcome;
+    let code: string | undefined;
     try {
       outcome = await step.run({ signal: stepController.signal, waitIfPaused });
     } catch (error) {
       outcome = { status: 'error', detail: safeError(error) };
+      code = errorCode(error) ?? undefined;
     } finally {
       clearTimeout(timer);
       control.signal.removeEventListener('abort', onGlobalAbort);
     }
     if (timedOut) {
-      outcome = { status: 'error', detail: safeError(new Error('Step timed out')) };
+      const timeout = new Error('Step timed out');
+      outcome = { status: 'error', detail: safeError(timeout) };
+      code = errorCode(timeout) ?? undefined;
     }
 
     requests += step.requests;
@@ -306,13 +412,14 @@ export async function runDrillSteps(
       name: step.name,
       status: outcome.status,
       detail: outcome.detail,
+      ...(code ? { code } : {}),
       requests: step.requests,
       at: (control.now ?? manilaTime)(),
     };
     results.push(result);
     await control.onResult?.(result, requests);
     if (stopped()) return { status: 'stopped', results, requests };
-    if (outcome.status === 'error') return { status: 'error', results, requests };
+    if (outcome.status === 'error') hadError = true;
   }
-  return { status: 'completed', results, requests };
+  return { status: hadError ? 'error' : 'completed', results, requests };
 }

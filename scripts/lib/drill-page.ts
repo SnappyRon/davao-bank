@@ -120,7 +120,8 @@ export const PAGE_HTML = `<!doctype html>
       var li = document.createElement('li');
       var time = document.createElement('span'); time.className = 'time'; time.textContent = item.at;
       li.appendChild(time);
-      li.appendChild(document.createTextNode(item.name + ' — ' + item.status + ' · ' + item.detail));
+      var label = item.status + (item.code ? ' · ' + item.code : '');
+      li.appendChild(document.createTextNode(item.name + ' — ' + label + ' · ' + item.detail));
       if (item.response) {
         var resp = document.createElement('div'); resp.className = 'meta'; resp.textContent = 'Bantay: ' + item.response;
         li.appendChild(resp);

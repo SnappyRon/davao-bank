@@ -16,13 +16,16 @@ import { createClient } from '@supabase/supabase-js';
 import {
   ALLOWED_TARGETS,
   STEP_NAMES,
+  errorCode,
   guardDrillTarget,
   manilaTime,
   parseCommand,
   parseIntensity,
   parseSteps,
+  redactDiagnostic,
   runDrillSteps,
   safeError,
+  selectDrillSteps,
   statusLabel,
   transition,
 } from './lib/drill-core.ts';
@@ -124,6 +127,7 @@ function appendTimeline(result, response) {
     at: result.at,
     name: result.name,
     status: result.status,
+    code: result.code || null,
     detail: result.detail,
     response: response || 'No new Bantay response observed.',
   });
@@ -181,6 +185,43 @@ function manilaHour() {
     }).format(new Date())
   );
   return Number.isFinite(hour) ? hour : -1;
+}
+
+function safeFunctionToken(value) {
+  const text =
+    typeof value === 'number' && Number.isInteger(value)
+      ? String(value)
+      : typeof value === 'string'
+        ? value.trim()
+        : '';
+  return /^[A-Za-z0-9_.:-]{1,64}$/.test(text) ? text : null;
+}
+
+/** Terminal-only: HTTP status, error code/name and redacted JSON error body. */
+async function safeFunctionDiagnostic(error, response) {
+  const context = error?.context || response || {};
+  const status = safeFunctionToken(context.status ?? error?.status) ?? 'unknown';
+  const code =
+    errorCode(error) ??
+    safeFunctionToken(error?.code ?? error?.name ?? context.name) ??
+    'unknown';
+  let message = '';
+  if (typeof context.json === 'function') {
+    try {
+      const body = await context.json();
+      message =
+        typeof body === 'object' && body !== null
+          ? String(body.error ?? body.message ?? JSON.stringify(body))
+          : String(body ?? '');
+    } catch {
+      message = 'error body unavailable';
+    }
+  } else if (typeof error?.message === 'string') {
+    message = error.message;
+  }
+  console.log(
+    `[signin-signal diagnostic] status=${status} code=${code} message=${redactDiagnostic(message)}`
+  );
 }
 
 async function findUserId(client, email) {
@@ -436,13 +477,39 @@ function buildSteps(profile) {
       requests: minimal ? 1 : 4,
       run: async ({ signal, waitIfPaused }) => {
         const count = minimal ? 1 : 4;
+        // The Edge Function gateway verifies JWTs, so invoke from the signed-in
+        // target session with an explicit bearer header. The token stays local.
+        if (!(await ensureObserverSession())) {
+          throw new Error('Target observer session could not be established.');
+        }
+        const {
+          data: { session },
+        } = await deps.observer.auth.getSession();
+        const headers = session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : {};
         for (let index = 0; index < count; index += 1) {
           await waitIfPaused();
           const result = await withAbort(
-            deps.anon.functions.invoke('signin-signal', { body: { email: target } }),
+            deps.observer.functions.invoke('signin-signal', {
+              method: 'POST',
+              headers,
+              body: { email: target },
+            }),
             signal
           );
-          if (result.error) throw result.error;
+          if (result.error) {
+            // Diagnostics go to this process's terminal only, never the page.
+            await safeFunctionDiagnostic(result.error, result.response);
+            throw result.error;
+          }
+          if (result.data?.status !== 'accepted') {
+            await safeFunctionDiagnostic(
+              new Error('signin-signal did not return the accepted response'),
+              result.response
+            );
+            throw new Error('Sign-in signal response was not accepted.');
+          }
         }
         return {
           status: 'signal recorded',
@@ -704,31 +771,34 @@ async function runDrill() {
     startObservation();
     await requireDeployment(signal);
     if (stopped()) return;
-    const outcome = await runDrillSteps(buildSteps(state.intensity), {
-      signal,
-      maxStepMs: MAX_STEP_SECONDS * 1000,
-      isStopped: () => stopped(),
-      isPaused: () => state.status === 'paused',
-      waitForResume,
-      maxTotalRequests: MAX_TOTAL_REQUESTS,
-      maxRequestsPerStep: MAX_REQUESTS_PER_STEP,
-      now: manilaTime,
-      onStepStart: (step) => {
-        state.activeStep = step.id;
-        broadcast();
-      },
-      onResult: async (result) => {
-        appendTimeline(result, state.lastEvents.join(', ') || null);
-        state.requests += result.requests;
-        console.log(
-          `[${result.id}/5] ${result.name} — ${result.status} · ${result.detail}`
-        );
-        broadcast();
-        // Await the read-only observer so a protective lock stops the attacker
-        // loop before it issues another request.
-        if (!stopped()) await observe();
-      },
-    });
+    const outcome = await runDrillSteps(
+      selectDrillSteps(buildSteps(state.intensity), state.steps),
+      {
+        signal,
+        maxStepMs: MAX_STEP_SECONDS * 1000,
+        isStopped: () => stopped(),
+        isPaused: () => state.status === 'paused',
+        waitForResume,
+        maxTotalRequests: MAX_TOTAL_REQUESTS,
+        maxRequestsPerStep: MAX_REQUESTS_PER_STEP,
+        now: manilaTime,
+        onStepStart: (step) => {
+          state.activeStep = step.id;
+          broadcast();
+        },
+        onResult: async (result) => {
+          appendTimeline(result, state.lastEvents.join(', ') || null);
+          state.requests += result.requests;
+          console.log(
+            `[${result.id}/5] ${result.name} — ${result.status} · ${result.detail}`
+          );
+          broadcast();
+          // Await the read-only observer so a protective lock stops the attacker
+          // loop before it issues another request.
+          if (!stopped()) await observe();
+        },
+      }
+    );
     state.requests = outcome.requests;
     if (state.status !== 'frozen' && !stopped()) {
       state.status = 'idle';
