@@ -59,6 +59,15 @@ describe('toUserMessage error sanitizer', () => {
     );
   });
 
+  it('maps the bank-wide pause guard to calm customer copy', () => {
+    expect(toUserMessage('BANK_PAUSED')).toBe(
+      'Transfers are paused while we check a security issue. Your money is safe.'
+    );
+    expect(toUserMessage('db error: BANK_PAUSED constraint')).toBe(
+      'Transfers are paused while we check a security issue. Your money is safe.'
+    );
+  });
+
   it('omits money-sending copy when context is "load"', () => {
     expect(toUserMessage('Network request failed', 'load')).toBe(
       'You appear to be offline.'

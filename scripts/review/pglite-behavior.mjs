@@ -17,6 +17,7 @@ import { runPhase9SavingsGoalsTests } from './pglite-phase9-savings-goals.mjs';
 import { runPhase9CardsTests } from './pglite-phase9-cards.mjs';
 import { runPhase9CardsPerAccountTests } from './pglite-phase9-cards-per-account.mjs';
 import { runPhase9CardsLabelTests } from './pglite-phase9-cards-labels.mjs';
+import { runPhase8BankIncidentTests } from './pglite-phase8-bank-incident.mjs';
 const MIG=fileURLToPath(new URL('../../supabase/migrations', import.meta.url));
 const db=await PGlite.create({extensions:{pgcrypto}});
 await db.exec(fs.readFileSync(new URL('./pglite-boot.sql',import.meta.url),'utf8'));
@@ -532,6 +533,8 @@ await runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B });
 await runPhase9CardsPerAccountTests({ as, su, cust, ok, U });
 // ---- Phase 9 · Card labels without simulation wording
 await runPhase9CardsLabelTests({ db, as, su, cust, ok, U });
+// ---- Phase 8 · Stage 8W: bank-wide emergency freeze
+await runPhase8BankIncidentTests({ as, su, cust, ok, U, A, B });
 // ---- Reconciliation
 const rec=await reconcile();
 ok('Reconciliation: every transfer/reversal/bill nets to zero', Number(rec.unbalanced)===0, JSON.stringify(rec));
