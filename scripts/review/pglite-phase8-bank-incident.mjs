@@ -431,4 +431,123 @@ export async function runPhase8BankIncidentTests({ as, su, cust, ok, U, A, B }) 
   // Money works again after the incident.
   r = await cust(U.A, `select public.transfer($1,$2,100,'8w-after','x')`, [A.id, B.id]);
   ok('8W outgoing transfer works after the incident ends', !r.err, r.err || '');
+
+  // ---- Mid-run toggle ------------------------------------------------------
+  // A trigger starts the incident on the first run-row insert, i.e. after the
+  // runner's initial check but before _transfer_core executes. The first
+  // schedule must be rescued from the generic failure path; the second must be
+  // skipped by the per-iteration recheck. Neither may keep a failed row, send a
+  // failure notification, increment runs_done or change next_run_date.
+  const midRunIds = [];
+  for (const note of ['8w-midrun-1', '8w-midrun-2']) {
+    const made = await cust(
+      U.A,
+      `select create_scheduled_payment($1,'transfer',$2,null,null,100,'weekly',$3,null,null,$4) r`,
+      [A.id, B.id, today, note]
+    );
+    const id = made.rows?.[0]?.r?.id;
+    ok(
+      `8W mid-run schedule ${note} fixture created`,
+      !made.err && !!id,
+      made.err || JSON.stringify(made.rows?.[0]?.r)
+    );
+    midRunIds.push(id);
+  }
+  const [midFirstId, midSecondId] = midRunIds;
+  ok('8W mid-run fixtures are distinct schedules', !!midFirstId && !!midSecondId && midFirstId !== midSecondId);
+
+  const scheduleState = async (id) =>
+    (
+      await su(
+        `select next_run_date::text d, runs_done, status from public.scheduled_payments where id=$1`,
+        [id]
+      )
+    )[0];
+  const runCount = (id) =>
+    count(`select count(*)::int n from public.scheduled_payment_runs where schedule_id=$1`, [id]);
+  const pausedFailRows = () =>
+    count(`select count(*)::int n from public.scheduled_payment_runs where failure_reason='BANK_PAUSED'`);
+
+  const midBefore = await Promise.all(midRunIds.map(scheduleState));
+  const midRunsBefore = await Promise.all(midRunIds.map(runCount));
+  const failedBefore = await notificationCount(U.A, 'scheduled_payment_failed');
+  const pauseBefore = await notificationCount(U.A, 'bank_incident');
+  const pausedRowsBefore = await pausedFailRows();
+
+  await su(`
+    create or replace function public._8w_midrun_toggle()
+    returns trigger
+    language plpgsql
+    security definer
+    set search_path = ''
+    as $midrun$
+    begin
+      if new.schedule_id::text = current_setting('test.midrun_schedule_id', true) then
+        perform public.admin_start_incident('Mid-run security check', 'MIDRUN-INTERNAL-8W');
+      end if;
+      return new;
+    end;
+    $midrun$
+  `);
+  await su(`drop trigger if exists trg_8w_midrun_toggle on public.scheduled_payment_runs`);
+  await su(`
+    create trigger trg_8w_midrun_toggle
+    after insert on public.scheduled_payment_runs
+    for each row execute function public._8w_midrun_toggle()
+  `);
+  await su(`select set_config('test.midrun_schedule_id', $1, false)`, [midFirstId]);
+
+  r = await as('service_role', U.ADM, `select public.run_due_scheduled_payments() r`);
+  const midResult = r.rows?.[0]?.r;
+  ok(
+    '8W mid-run runner completes with pause skips and no failures',
+    !r.err &&
+      midResult?.bank_paused === true &&
+      Number(midResult?.skipped) >= 2 &&
+      Number(midResult?.failed) === 0,
+    r.err || JSON.stringify(midResult)
+  );
+
+  r = await cust(U.A, `select * from public.get_bank_status() r`);
+  ok(
+    '8W mid-run toggle activated the incident',
+    !r.err && r.rows?.[0]?.r?.active === true,
+    r.err || JSON.stringify(r.rows?.[0]?.r)
+  );
+  ok(
+    '8W mid-run toggle broadcast the pause notification once',
+    (await notificationCount(U.A, 'bank_incident')) - pauseBefore === 1
+  );
+
+  for (let i = 0; i < midRunIds.length; i += 1) {
+    const after = await scheduleState(midRunIds[i]);
+    const runsNow = await runCount(midRunIds[i]);
+    ok(
+      `8W mid-run schedule ${i + 1} keeps no failed run row`,
+      runsNow === midRunsBefore[i],
+      JSON.stringify({ before: midRunsBefore[i], after: runsNow })
+    );
+    ok(
+      `8W mid-run schedule ${i + 1} keeps runs_done and next_run_date unchanged`,
+      after?.status === 'active' &&
+        after?.runs_done === midBefore[i]?.runs_done &&
+        after?.d === midBefore[i]?.d,
+      JSON.stringify({ before: midBefore[i], after })
+    );
+  }
+  ok(
+    '8W mid-run pause sends no scheduled_payment_failed notification',
+    (await notificationCount(U.A, 'scheduled_payment_failed')) === failedBefore
+  );
+  ok('8W mid-run pause writes no BANK_PAUSED failed run row', (await pausedFailRows()) === pausedRowsBefore);
+
+  await su(`drop trigger if exists trg_8w_midrun_toggle on public.scheduled_payment_runs`);
+  await su(`drop function if exists public._8w_midrun_toggle()`);
+  await su(`select set_config('test.midrun_schedule_id', '', false)`);
+  r = await as('authenticated', U.ADM, `select public.admin_end_incident('Mid-run test done') r`);
+  ok(
+    '8W mid-run incident ended for later checks',
+    !r.err && r.rows?.[0]?.r?.active === false,
+    r.err || JSON.stringify(r.rows?.[0]?.r)
+  );
 }

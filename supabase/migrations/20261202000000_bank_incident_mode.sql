@@ -3,13 +3,14 @@
 -- One singleton row, read-only to signed-in users, toggled only by aal2 staff
 -- RPCs. The one shared guard is added as a single line to each outgoing-money
 -- entry point; _transfer_core keeps all of its existing logic. Deposits and
--- incoming credits have no guard. The scheduled runner skips and reschedules
--- due payments instead of recording failures while an incident is active.
+-- incoming credits have no guard. The scheduled runner checks the singleton
+-- before the loop and again each iteration, and special-cases BANK_PAUSED, so
+-- an incident started mid-run never records a failed payment.
 
 -- ------------------------------------------------------------------------------
 -- 1. Singleton state
 -- ------------------------------------------------------------------------------
-create table public.bank_incident_state (
+create table if not exists public.bank_incident_state (
   singleton boolean primary key default true check (singleton),
   active boolean not null default false,
   started_at timestamptz null,
@@ -18,7 +19,8 @@ create table public.bank_incident_state (
   reason_internal text null
 );
 
-insert into public.bank_incident_state default values;
+insert into public.bank_incident_state (singleton) values (true)
+on conflict (singleton) do nothing;
 
 alter table public.bank_incident_state enable row level security;
 revoke all on public.bank_incident_state from public, anon, authenticated, service_role;
@@ -1049,6 +1051,16 @@ begin
     order by next_run_date asc, created_at asc
     for update skip locked
   loop
+    -- Recheck inside the loop: an incident can start after this function began.
+    -- Leave next_run_date untouched so the due payment is retried after the
+    -- incident ends, and never create a run/failure record for a pause.
+    if exists (
+      select 1 from public.bank_incident_state where singleton and active
+    ) then
+      v_skipped_count := v_skipped_count + 1;
+      continue;
+    end if;
+
     v_processed_count := v_processed_count + 1;
 
     -- 1. Insert scheduled_payment_runs row for (schedule_id, next_run_date).
@@ -1120,6 +1132,17 @@ begin
     exception
       when others then
         v_err_msg := sqlerrm;
+
+        -- A pause that starts between the loop recheck and _transfer_core is
+        -- not a failed payment: remove the provisional run row, count it as
+        -- skipped, and leave next_run_date/runs_done exactly as they were.
+        if v_err_msg = 'BANK_PAUSED' then
+          delete from public.scheduled_payment_runs where id = v_run_id;
+          v_processed_count := v_processed_count - 1;
+          v_skipped_count := v_skipped_count + 1;
+          continue;
+        end if;
+
         -- Record failed run without throwing (does not rollback other schedules)
         update public.scheduled_payment_runs
         set status = 'failed',
@@ -1180,8 +1203,8 @@ begin
     'processed', v_processed_count,
     'succeeded', v_success_count,
     'failed', v_fail_count,
-    'skipped', 0,
-    'bank_paused', false,
+    'skipped', v_skipped_count,
+    'bank_paused', v_skipped_count > 0,
     'execution_date', v_today
   );
 end;
