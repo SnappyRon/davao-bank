@@ -7,29 +7,39 @@
  */
 
 import {
-  BANTAY_CHAT_ACTION_IDS,
+  BANTAY_CHAT_ABUSE_ANSWERS,
   BANTAY_CHAT_CONTEXT_VERSION,
-  BANTAY_CHAT_FALLBACK_REPLY,
-  BANTAY_CHAT_NO_ARTICLE_REPLY,
+  BANTAY_CHAT_DAILY_LIMIT_ANSWERS,
+  BANTAY_CHAT_FALLBACK_ANSWERS,
+  BANTAY_CHAT_GREETING_ANSWERS,
   BANTAY_CHAT_HISTORY_LIMIT,
+  BANTAY_CHAT_IDENTITY_ANSWERS,
+  BANTAY_CHAT_LANGUAGES,
+  BANTAY_CHAT_MINUTE_LIMIT_ANSWERS,
+  BANTAY_CHAT_MODEL_ANSWERS,
   BANTAY_CHAT_MODEL_ID,
-  BANTAY_CHAT_OUT_OF_SCOPE_REPLY,
-  BANTAY_CHAT_REFUSAL_REPLY,
+  BANTAY_CHAT_NO_ARTICLE_REPLY,
+  BANTAY_CHAT_NO_MATCH_ANSWERS,
+  BANTAY_CHAT_OTHER_USER_ANSWERS,
+  BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS,
+  BANTAY_CHAT_PRIVACY_ANSWERS,
+  BANTAY_CHAT_REFUSAL_ANSWERS,
   BANTAY_CHAT_RETRY_MAX_MS,
   BANTAY_CHAT_RETRY_MIN_MS,
-  BANTAY_CHAT_OTHER_USER_REPLY,
-  BANTAY_CHAT_DAILY_LIMIT_REPLY,
-  BANTAY_CHAT_MINUTE_LIMIT_REPLY,
   BANTAY_CHAT_STORE,
   BANTAY_CHAT_SYSTEM_PROMPT,
   BANTAY_CHAT_SEED,
   BANTAY_CHAT_THINKING_LEVEL,
   BANTAY_CHAT_TIMEOUT_MS,
+  BANTAY_CHAT_TOPICS,
   BANTAY_CHAT_TOTAL_TIMEOUT_MS,
   BANTAY_CHAT_MAX_OUTPUT_TOKENS,
+  actionsForTopic,
   type BantayChatActionId,
+  type BantayChatLanguage,
   type BantayChatLimitReason,
   type BantayChatSource,
+  type BantayChatTopic,
 } from './chatConfig.ts';
 import { buildChatMaskedContext, NEUTRAL_CHAT_FACTS } from './chatContext.ts';
 import {
@@ -60,7 +70,14 @@ import {
   checkChatSessionId,
   detectChatLanguage,
   detectChatPreRefusal,
+  inheritLanguageHint,
+  isAbusiveMessage,
+  isGreeting,
+  isIdentityQuestion,
+  isModelQuestion,
+  isPrivacyQuestion,
   redactChatMessage,
+  sanitizeChatHistory,
 } from './chatRedact.ts';
 import { extractGeminiText, GEMINI_API_URL } from './gemini.ts';
 import {
@@ -137,6 +154,11 @@ export interface BantayChatResponseBody {
   quota_remaining: number;
   /** Server-built only; never model-generated and never read from history. */
   cards: BantayChatCard[];
+  /** Language of `reply`, so the app can caption Show more consistently. */
+  language: BantayChatLanguage;
+  /** Work actually used for THIS answer; progress frames never imply attribution. */
+  used_steps: BantayChatStep[];
+  topic?: BantayChatTopic;
   detail?: string;
   limit_reason?: BantayChatLimitReason;
 }
@@ -150,13 +172,6 @@ const DAILY_SALT = Math.random().toString(36).slice(2); // in memory only, never
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function asActionIds(value: unknown): BantayChatActionId[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((id): id is BantayChatActionId =>
-    (BANTAY_CHAT_ACTION_IDS as readonly unknown[]).includes(id)
-  );
 }
 
 function requestId(nowMs: number): string {
@@ -180,10 +195,19 @@ async function hashedUserKey(userId: string): Promise<string> {
   }
 }
 
-function limitReply(reason: BantayChatLimitReason): string {
-  if (reason === 'daily_limit') return BANTAY_CHAT_DAILY_LIMIT_REPLY;
-  if (reason === 'rate_limited') return BANTAY_CHAT_MINUTE_LIMIT_REPLY;
-  return BANTAY_CHAT_FALLBACK_REPLY;
+function localized(
+  map: Readonly<Record<BantayChatLanguage, string>>,
+  language: BantayChatLanguage
+): string {
+  return map[language] ?? map.english;
+}
+
+function limitReply(reason: BantayChatLimitReason, language: BantayChatLanguage): string {
+  if (reason === 'daily_limit')
+    return localized(BANTAY_CHAT_DAILY_LIMIT_ANSWERS, language);
+  if (reason === 'rate_limited')
+    return localized(BANTAY_CHAT_MINUTE_LIMIT_ANSWERS, language);
+  return localized(BANTAY_CHAT_FALLBACK_ANSWERS, language);
 }
 
 function response(
@@ -194,7 +218,10 @@ function response(
   remaining: number,
   cards: readonly BantayChatCard[] = [],
   detail?: string | null,
-  limitReason?: BantayChatLimitReason
+  limitReason?: BantayChatLimitReason,
+  language: BantayChatLanguage = 'english',
+  usedSteps: readonly BantayChatStep[] = [],
+  topic?: BantayChatTopic
 ): BantayChatResult {
   const body: BantayChatResponseBody = {
     reply,
@@ -203,22 +230,31 @@ function response(
     session_id: sessionId,
     quota_remaining: remaining,
     cards: cards.map((card) => Object.freeze(card) as BantayChatCard),
+    language,
+    used_steps: [...new Set(usedSteps)],
   };
   if (detail) body.detail = detail;
   if (limitReason) body.limit_reason = limitReason;
+  if (topic) body.topic = topic;
   return { status: 200, body };
 }
 
-function fallback(sessionId: string, reason?: BantayChatLimitReason): BantayChatResult {
+function fallback(
+  sessionId: string,
+  reason?: BantayChatLimitReason,
+  language: BantayChatLanguage = 'english'
+): BantayChatResult {
+  const effective = reason ?? 'chat_disabled';
   return response(
-    limitReply(reason ?? 'chat_disabled'),
+    limitReply(effective, language),
     [],
     'fallback',
     sessionId,
     0,
     [],
     null,
-    reason
+    effective,
+    language
   );
 }
 
@@ -314,14 +350,12 @@ async function requestProvider(
       schema: {
         type: 'object',
         properties: {
+          topic: { type: 'string', enum: [...BANTAY_CHAT_TOPICS] },
+          language: { type: 'string', enum: [...BANTAY_CHAT_LANGUAGES] },
           reply: { type: 'string' },
-          actions: {
-            type: 'array',
-            items: { type: 'string', enum: [...BANTAY_CHAT_ACTION_IDS] },
-          },
           refused: { type: 'boolean' },
         },
-        required: ['reply', 'actions', 'refused'],
+        required: ['topic', 'language', 'reply', 'refused'],
         additionalProperties: false,
       },
     },
@@ -398,13 +432,34 @@ async function requestProvider(
   return { text: null, attempts, blocked: false, retryable, retryStatus };
 }
 
+/** Map an approved article id to the server-owned topic used for actions. */
+function articleTopic(id: string): BantayChatTopic {
+  if (id === 'password-change') return 'password_change';
+  if (id === 'lock-account') return 'account_lock';
+  if (id === 'unlock-account') return 'account_lock';
+  if (id === 'daily-limit') return 'limit';
+  if (id === 'risk-challenge') return 'security_context';
+  if (id === 'new-device') return 'device';
+  if (id === 'hide-balance') return 'hide_balance';
+  if (id === 'report-not-me') return 'security_context';
+  if (id === 'two-step') return 'two_step';
+  if (id === 'freeze-card') return 'card_freeze';
+  if (id === 'update-details') return 'update_details';
+  if (id === 'safety-tips') return 'safety';
+  return 'unknown';
+}
+
 /** Validate JWT, quota and every provider call; never call money or settings RPCs. */
 export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChatResult> {
   const now = deps.now ?? Date.now;
   const startedMs = now();
   const log =
     deps.log ?? ((entry: Record<string, unknown>) => console.info(JSON.stringify(entry)));
+  const usedSteps: BantayChatStep[] = [];
   const emitStep = async (step: BantayChatStep): Promise<void> => {
+    // Record server-side work even when no progress listener is attached:
+    // `used_steps` describes this answer, not the transport stream.
+    if (!usedSteps.includes(step)) usedSteps.push(step);
     if (!deps.onStep) return;
     try {
       await deps.onStep(Object.freeze({ step }));
@@ -421,7 +476,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
   if (!messageCheck.ok) return { status: 400, body: { error: 'Invalid request' } };
   const originalMessage = messageCheck.message;
   const redactedMessage = redactChatMessage(originalMessage);
-  const language = detectChatLanguage(originalMessage);
+  const detectedLanguage = detectChatLanguage(originalMessage);
+  let answerLanguage: BantayChatLanguage = detectedLanguage;
   const proposedSession = checkChatSessionId(
     isRecord(deps.body) ? deps.body.session_id : undefined
   );
@@ -452,7 +508,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       action_ids: [],
       user_key: await hashedUserKey(userId),
     });
-    return fallback(sessionId);
+    return fallback(sessionId, undefined, answerLanguage);
   }
 
   const quota = await deps.service.rpc('bantay_chat_check_quota', { p_user_id: userId });
@@ -481,7 +537,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       action_ids: [],
       user_key: await hashedUserKey(userId),
     });
-    return fallback(sessionId, validReason ?? 'chat_disabled');
+    return fallback(sessionId, validReason ?? 'chat_disabled', answerLanguage);
   }
   const remaining = quotaData.quota_remaining;
 
@@ -525,7 +581,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     attempts: number,
     saved: boolean,
     cards: readonly BantayChatCard[] = [],
-    detail?: string | null
+    detail?: string | null,
+    topic?: BantayChatTopic
   ): Promise<BantayChatResult> => {
     await log({
       function: 'bantay-chat',
@@ -536,31 +593,107 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       attempts,
       action_ids: actions,
       user_key: await hashedUserKey(userId),
+      language: answerLanguage,
+      topic,
       saved,
     });
-    return response(reply, actions, source, sessionId, remaining, cards, detail);
+    return response(
+      reply,
+      actions,
+      source,
+      sessionId,
+      remaining,
+      cards,
+      detail,
+      undefined,
+      answerLanguage,
+      usedSteps,
+      topic
+    );
   };
 
-  // Article lookup is pure; run it before the pattern guard so "How do I lock
-  // my account?" still uses its curated guide. The guard runs before any
-  // account lookup, so an obvious action request never reads caller data.
-  const article = findChatArticle(originalMessage, language);
+  // Fixed, server-built answers are truthful even when the model would lie.
+  // Identity and model transparency always win over persona or language style.
+  if (isIdentityQuestion(originalMessage)) {
+    const reply = localized(BANTAY_CHAT_IDENTITY_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      0,
+      await save(reply, [], 'curated'),
+      [],
+      null,
+      'identity'
+    );
+  }
+  if (isModelQuestion(originalMessage)) {
+    const reply = localized(BANTAY_CHAT_MODEL_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      0,
+      await save(reply, [], 'curated'),
+      [],
+      null,
+      'model_transparency'
+    );
+  }
+  if (isPrivacyQuestion(originalMessage)) {
+    // No lookup or card: this is a curated explanation of how lookups work.
+    const reply = localized(BANTAY_CHAT_PRIVACY_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      0,
+      await save(reply, [], 'curated'),
+      [],
+      null,
+      'app_navigation'
+    );
+  }
+  if (isGreeting(originalMessage)) {
+    const reply = localized(BANTAY_CHAT_GREETING_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      0,
+      await save(reply, [], 'curated'),
+      [],
+      null,
+      'greeting'
+    );
+  }
+  if (isAbusiveMessage(originalMessage)) {
+    const reply = localized(BANTAY_CHAT_ABUSE_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      0,
+      await save(reply, [], 'curated'),
+      [],
+      null,
+      'abuse'
+    );
+  }
+
+  // Narrow deterministic guard: only explicit imperatives and injection.
+  // Informational "how/unsaon/paano" questions always reach classification.
   const guard = detectChatPreRefusal(originalMessage);
   if (guard) {
-    await emitStep('writing');
-    const refusal =
-      guard === 'out_of_scope'
-        ? { reply: BANTAY_CHAT_OUT_OF_SCOPE_REPLY, actions: [] }
-        : guard === 'other_user'
-          ? { reply: BANTAY_CHAT_OTHER_USER_REPLY, actions: [] }
-          : { reply: BANTAY_CHAT_REFUSAL_REPLY, actions: ['open_bantay' as const] };
-    return finish(
-      refusal.reply,
-      refusal.actions,
-      'refusal',
-      0,
-      await save(refusal.reply, refusal.actions, 'refusal')
-    );
+    const outOfScope = guard === 'out_of_scope';
+    const reply = outOfScope
+      ? localized(BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS, answerLanguage)
+      : guard === 'other_user'
+        ? localized(BANTAY_CHAT_OTHER_USER_ANSWERS, answerLanguage)
+        : localized(BANTAY_CHAT_REFUSAL_ANSWERS, answerLanguage);
+    const source: BantayChatSource = outOfScope ? 'curated' : 'refusal';
+    const topic: BantayChatTopic = outOfScope ? 'out_of_scope' : 'unsafe';
+    return finish(reply, [], source, 0, await save(reply, [], source), [], null, topic);
   }
 
   // The server, never the model, decides on at most one read-only lookup. It
@@ -577,63 +710,44 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       !isRecord(reservation.data) ||
       reservation.data.allowed !== true
     ) {
-      return finish(
-        BANTAY_CHAT_FALLBACK_REPLY,
-        [],
-        'fallback',
-        0,
-        await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback')
-      );
+      const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
+      return finish(reply, [], 'fallback', 0, await save(reply, [], 'fallback'));
     }
     preReserved = true;
-    await emitStep(BANTAY_CHAT_LOOKUP_STEPS[lookup]);
     card = await loadLookupCard(deps, lookup, userId, hideBalance, now());
+    if (card) await emitStep(BANTAY_CHAT_LOOKUP_STEPS[lookup]);
   }
 
   const cache = deps.cache ?? createChatArticleCache();
-  await emitStep('checking_guide');
-  const articleCard = article?.card === lookup ? card : null;
-  const articleCards = articleCard ? [articleCard] : [];
-  const detail = article ? chatArticleDetail(article, language) : null;
+  const article = findChatArticle(originalMessage, answerLanguage);
   if (article) {
+    await emitStep('checking_guide');
+    const articleCard = article.card === lookup ? card : null;
+    const articleCards = articleCard ? [articleCard] : [];
+    const detail = chatArticleDetail(article, answerLanguage);
     await emitStep('writing');
     const cardPresent = articleCard !== null;
-    const key = chatArticleCacheKey(article, language, contextVersion, cardPresent);
+    const key = chatArticleCacheKey(article, answerLanguage, contextVersion, cardPresent);
     const cached = cache.get(key);
-    const reply = cached ?? chatArticleText(article, language, cardPresent);
+    const reply = cached ?? chatArticleText(article, answerLanguage, cardPresent);
     if (!cached) cache.set(key, reply);
-    const actions: BantayChatActionId[] = [article.action];
+    const actions: BantayChatActionId[] = article.action ? [article.action] : [];
+    const topic = articleTopic(article.id);
+    // A paired server-built card is the primary answer; the article only supplies
+    // its caption. This keeps "Your account data" attribution truthful.
+    const source: BantayChatSource = articleCard ? 'card' : 'article';
     return finish(
       reply,
       actions,
-      'article',
+      source,
       0,
-      await save(reply, actions, 'article'),
+      await save(reply, actions, source),
       articleCards,
-      detail
+      detail,
+      topic
     );
   }
 
-  // A guidance question with no approved article is answered from the fixed
-  // no-match reply. A server-built lookup card is data, not knowledge-base
-  // text, so those questions still go to the model with rounded account facts.
-  if (
-    !card &&
-    /^(how|unsaon|paano|where|can i|what do i|is there|why)\b/i.test(originalMessage)
-  ) {
-    await emitStep('writing');
-    const actions: BantayChatActionId[] = ['open_support'];
-    return finish(
-      BANTAY_CHAT_NO_ARTICLE_REPLY,
-      actions,
-      'article',
-      0,
-      await save(BANTAY_CHAT_NO_ARTICLE_REPLY, actions, 'article'),
-      card ? [card] : []
-    );
-  }
-
-  await emitStep('reading_alerts');
   const [timeline, settings, devices, history] = await Promise.all([
     deps.caller.rpc('get_security_timeline', { p_limit: 5 }),
     deps.caller.rpc('get_security_settings'),
@@ -649,36 +763,54 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     }),
   ]);
 
+  const historyRows = Array.isArray(history.data) ? history.data : [];
+  const conversationHistory = sanitizeChatHistory(historyRows);
+  const lastUserText = [...historyRows]
+    .reverse()
+    .find(
+      (row) => isRecord(row) && row.role === 'user' && typeof row.content === 'string'
+    );
+  const previousLanguage =
+    lastUserText && isRecord(lastUserText) && typeof lastUserText.content === 'string'
+      ? detectChatLanguage(lastUserText.content)
+      : null;
+  answerLanguage = inheritLanguageHint(originalMessage, previousLanguage);
+
   const masked = buildChatMaskedContext(
     Array.isArray(timeline.data) ? timeline.data : [],
     isRecord(settings.data) ? settings.data : null,
     Array.isArray(devices.data) ? devices.data : []
   );
-  const recentHistory = (Array.isArray(history.data) ? history.data : [])
-    .filter(isRecord)
-    .slice(-BANTAY_CHAT_HISTORY_LIMIT)
-    .reverse() // RPC returns newest first; the model receives chronological turns
-    .map((row) => ({
-      role: row.role === 'assistant' ? 'assistant' : 'user',
-      content: typeof row.content === 'string' ? row.content.slice(0, 600) : '',
-    }))
-    .filter((row) => row.content.length > 0);
+  const maskedContextUsed =
+    /\b(alert|alerts|payment|checked|challenge|device|sign.?in|security|lock|unlocked|suspicious|report|safe)\b|(ngano|gi-check|alert|device|security|lock)/i.test(
+      originalMessage
+    ) &&
+    Boolean(
+      masked.events.length ||
+      masked.locked ||
+      masked.device_count_band !== 'none' ||
+      masked.limits.limit_band !== 'none'
+    );
+  if (maskedContextUsed) await emitStep('reading_alerts');
   const payload = JSON.stringify({
-    masked_context: { ...masked, recent_history: recentHistory },
+    user_message: redactedMessage,
+    language_hint: answerLanguage,
+    conversation_history: conversationHistory,
+    masked_context: masked,
     account_facts: card ? buildAccountFacts(card, hideBalance, now()) : {},
     hide_balance: hideBalance,
-    user_message: redactedMessage,
     approved_articles: [],
   });
 
   await emitStep('writing');
   if (!deps.apiKey) {
+    const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
     return finish(
-      BANTAY_CHAT_FALLBACK_REPLY,
+      reply,
       [],
       'fallback',
       0,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      await save(reply, [], 'fallback'),
       card ? [card] : []
     );
   }
@@ -692,12 +824,13 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     preReserved
   );
   if (provider.blocked) {
+    const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
     return finish(
-      BANTAY_CHAT_FALLBACK_REPLY,
+      reply,
       [],
       'fallback',
       provider.attempts,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      await save(reply, [], 'fallback'),
       card ? [card] : []
     );
   }
@@ -711,34 +844,83 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
         allowedSuffixes: allowedMaskedSuffixes(card),
         allowedDates: allowedDateFacts(card),
         hideBalance,
+        languageHint: answerLanguage,
       })
     : null;
   if (validated && !validated.valid) {
     deps.diagnostic?.(`validator_${validated.reason}`);
   }
   if (!validated || !validated.valid) {
+    const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
     return finish(
-      BANTAY_CHAT_FALLBACK_REPLY,
+      reply,
       [],
       'fallback',
       provider.attempts,
-      await save(BANTAY_CHAT_FALLBACK_REPLY, [], 'fallback'),
+      await save(reply, [], 'fallback'),
       card ? [card] : []
     );
   }
 
-  const actions = asActionIds(validated.actions);
-  const source: BantayChatSource = validated.refused
-    ? 'refusal'
-    : validated.reply === BANTAY_CHAT_OUT_OF_SCOPE_REPLY
-      ? 'refusal'
-      : 'ai';
+  const result = validated;
+  const noMatch =
+    result.topic === 'unknown' ||
+    result.reply === BANTAY_CHAT_NO_ARTICLE_REPLY ||
+    /^(i don't have a guide|wala akong guide|wala koy guide)/i.test(result.reply);
+  if (noMatch) {
+    const reply = localized(BANTAY_CHAT_NO_MATCH_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'curated',
+      provider.attempts,
+      await save(reply, [], 'curated'),
+      card ? [card] : [],
+      null,
+      result.topic
+    );
+  }
+  if (result.refused) {
+    const reply =
+      result.topic === 'out_of_scope'
+        ? localized(BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS, answerLanguage)
+        : localized(BANTAY_CHAT_REFUSAL_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'refusal',
+      provider.attempts,
+      await save(reply, [], 'refusal'),
+      [],
+      null,
+      result.topic
+    );
+  }
+
+  let actions = actionsForTopic(result.topic);
+  if (result.topic === 'app_navigation') {
+    if (/\b(transfer|send money|magpadala)\b/i.test(originalMessage))
+      actions = ['open_transfer'];
+    else if (/\b(bills|pay bills)\b/i.test(originalMessage)) actions = ['open_bills'];
+    else if (/\b(schedules?|scheduled payments)\b/i.test(originalMessage))
+      actions = ['open_schedules'];
+    else if (/\b(activity|transactions?|recent)\b/i.test(originalMessage))
+      actions = ['open_activity'];
+  }
+  if (result.topic === 'account_lookup_context' && /\bsee activity\b/i.test(result.reply))
+    actions = ['open_activity'];
+
+  const mentionsCard = /\b(card|here'?s your|ania ang imong limit)\b/i.test(result.reply);
+  const source: BantayChatSource =
+    card && result.topic === 'account_lookup_context' && mentionsCard ? 'card' : 'ai';
   return finish(
-    validated.reply,
+    result.reply,
     actions,
     source,
     provider.attempts,
-    await save(validated.reply, actions, source),
-    card ? [card] : []
+    await save(result.reply, actions, source),
+    card ? [card] : [],
+    null,
+    result.topic
   );
 }

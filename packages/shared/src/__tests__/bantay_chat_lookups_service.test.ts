@@ -46,7 +46,12 @@ function makeDeps(options: Options) {
     ok: true,
     status: 200,
     json: async () => ({
-      output_text: JSON.stringify({ reply: modelReply, actions: [], refused: false }),
+      output_text: JSON.stringify({
+        topic: 'account_lookup_context',
+        language: 'english',
+        reply: modelReply,
+        refused: false,
+      }),
     }),
   }));
 
@@ -169,12 +174,7 @@ describe('Phase 8 · Stage 8R — read-only lookups in the chat pipeline', () =>
     const payload = payloadOf(fetchMock);
 
     expect(seen).toContain('caller:get_account_transactions');
-    expect(steps).toEqual([
-      'checking_activity',
-      'checking_guide',
-      'reading_alerts',
-      'writing',
-    ]);
+    expect(steps).toEqual(['checking_activity', 'writing']);
     expect(payload.account_facts).toMatchObject({
       untrusted: true,
       lookup: 'recent_activity',
@@ -252,7 +252,7 @@ describe('Phase 8 · Stage 8R — read-only lookups in the chat pipeline', () =>
     expect(fetchMock).not.toHaveBeenCalled();
     expect(seen).toContain('caller:get_security_settings');
     expect(steps).toEqual(['checking_limits', 'checking_guide', 'writing']);
-    expect(body.source).toBe('article');
+    expect(body.source).toBe('card');
     expect(body.cards).toEqual([
       {
         type: 'daily_limit',

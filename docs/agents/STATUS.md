@@ -4,12 +4,20 @@
 
 ## Now
 
-- **Active phase:** Phase 9 · Merge — `phase-8-integration` into `phase-8-bantay-chat-db`, worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`. Owner-directed conflict resolution: kept the app's chat client (SSE parser, card types, `detail`, step ids, `hide_balance`) **and** the server contract types in `chatLookups.ts`; the deployed v4 function (`0e93c81`) is byte-identical under `supabase/functions` (`git diff 0e93c81 -- supabase/functions` is empty).
+- **Active phase:** Phase 8 · Fix — Bantay chat quality (language, context, attribution), plus owner bug item 15 (privacy/retention transparency). Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of merge `22d3d5f`. The deployed v4 function (`0e93c81`) remains byte-identical under `supabase/functions` (`git diff 0e93c81 -- supabase/functions` is empty).
 - **Assigned to:** Backup Development Agent (OpenCode); implementation complete, handed back for captain review. No deploy.
-- **Real checks:** `npm run typecheck` EXIT=0; `npm run lint` `✖ 72 problems (0 errors, 72 warnings)`, EXIT=0; `npm run format:check` clean, EXIT=0; `npx jest` `Test Suites: 88 passed, 88 total` / `Tests: 815 passed, 815 total`, EXIT=0.
-- **Exact next step:** captain reviews the merge, then the same agent applies the chat-quality fix (including the addendum and the HIGH password-refusal item), followed by the quota-refund fix, in this worktree. Stage 8V was dropped by captain and is not queued here.
-- **Last commit:** this merge commit, `Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`.
-- **Blockers:** none locally. Hosted deployment, real Gemini calls, live SSE/cards, device/Maestro/VoiceOver and reviewer sign-off remain NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
+- **Done:** truthful fixed answers for identity, model transparency, greetings, abuse and read-only privacy/24 h retention; language-aware intent handling for English/Filipino/Cebuano; sanitised six-turn history in the model payload; server-derived topic actions including `open_change_password`; truthful `source` plus `used_steps`; no model-supplied actions/cards/detail; no-match only after a model attempt; Q1–Q30 mocked evals. Only shared/mobile source and tests changed; no prompt file, migration, money code, quota SQL or deployed function was edited. The 8V stash remains intact.
+- **Real checks:** `npm run typecheck` EXIT=0; `npm run lint` `✖ 72 problems (0 errors, 72 warnings)`, EXIT=0; `npm run format:check` clean, EXIT=0; `npx jest` `Test Suites: 88 passed, 88 total` / `Tests: 858 passed, 858 total`, EXIT=0. One earlier parallel Jest run hit an unrelated worker SIGSEGV in `cards_screen.test.tsx`; the clean rerun above passed with no test skipped or weakened.
+- **Exact next step:** captain reviews this quality fix, then the same agent applies the separate quota-refund fix (only delivered AI answers consume caps; new migration + PGlite tests) in this worktree. Stage 8V is still dropped by captain and must stay stashed.
+- **Last commit:** this commit, `Phase 8 · Fix — Bantay chat quality (language, context, attribution)`.
+- **Blockers:** none locally. Hosted deployment, real Gemini calls, RLS proof, live SSE/cards, device/Maestro/VoiceOver, Show more UI and security/AI/UI reviewer sign-off remain NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
+
+### Handoff note (2026-11-26, Backup Development Agent — Bantay chat quality fix)
+
+- All model calls in the new evals are mocked; no key, live provider, hosted data or `.env` was touched.
+- The model contract is exactly `{topic, language, reply, refused}`. The server derives at most one action from an allow-listed topic; refusals, greetings, curated answers and fallbacks have none. Repeated questions recompute all attribution from the current request; history is context only.
+- `source` comes from the actual answer producer: `card` only for a server-built primary card, `article` only for curated guide copy, `curated` for fixed answers/no-match, `refusal`, `ai` or `fallback`. `used_steps` records real server work even absent an SSE listener; progress frames never create attribution.
+- Item 15 is answered server-side without a lookup or new model topic: read-only bank access after sign-in, rounded amounts/masked numbers, exact card values from the bank, no other customers' data or money movement, and the real 24 h chat retention from the existing chat migration.
 
 - **Earlier branch state (chat-db):** Phase 8 · Stage 8T — Bantay chat content rewrite. Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `ec74832` (Stage 8R).
 - **Assigned to:** Backup Development Agent (OpenCode); implementation complete and handed back for captain review. No deploy.

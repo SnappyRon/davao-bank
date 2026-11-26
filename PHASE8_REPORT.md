@@ -569,3 +569,59 @@ EXIT=0
 ```
 
 The 72 lint warnings are pre-existing (0 errors, none introduced by the conflict resolution). Stage 8V is not part of this merge; its WIP is stashed as `8V WIP before Phase 9 integration merge` and was intentionally not applied (captain reassigned it).
+
+## Phase 8 · Fix — Bantay chat quality (language, context, attribution)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `22d3d5f Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`. Commit title: `Phase 8 · Fix — Bantay chat quality (language, context, attribution)`.
+
+Implemented the merged quality spec (including the A1/A2/A6 addendum and Q1–Q28) plus the owner's later bug-list item 15. No prompt file, migration, quota SQL, money code or deployed function was edited. `git diff 0e93c81 -- supabase/functions` is empty; the 8V stash remains untouched.
+
+### What changed
+
+- `chatConfig.ts`: 20 topics, three languages, exact fixed identity/model/greeting/abuse/no-match/refusal/fallback copy, six-turn history constant, server-owned action map including `open_change_password`, and a new curated privacy answer in all three languages with the real 24 h chat retention.
+- `chatRedact.ts`: weighted language hints that keep English questions English even when they contain loan words such as `model`; explicit Filipino/Cebuano identity, greeting and privacy-question detection; narrowed guards that never refuse `how do I …` help; sanitised six-turn history.
+- `chatValidator.ts`: strict `{topic,language,reply,refused}` JSON only; no model actions, cards or detail; language/topic/refusal/identity/model checks reject lies and mixed-language output without weakening PII, amount or claimed-action guards.
+- `chatService.ts`: identity, model transparency, privacy and greeting/abuse answers are fixed server-side before any lookup or provider call; history is included as untrusted context; the model decides topic/language only; the server derives one relevant action; `used_steps` records real work and `source` follows the actual producer; no-match is a last resort after a model attempt.
+- `chatHelp.ts`: approved password/limit/lock guides gained proper Filipino and Cebuano leads/details; new approved freeze-card and update-details guides; card-paired answers keep exact figures in the card only.
+- `chat.ts` and `BantayChatScreen.tsx`: allow-listed client contract with `language`, `used_steps`, `topic` and `detail`; `ChangePassword` deep link; captions derived only from `source`; retry shown only on fallback and never together with an action.
+- Tests: Q1–Q30 mocked evals (Q29/Q30 cover item 15), plus helper, service, client/stream, lookup and UI assertions. Every provider answer in these tests is mocked; no key, hosted data or live model call was used.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 72 problems (0 errors, 72 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 88 passed, 88 total
+Tests:       858 passed, 858 total
+Snapshots:   0 total
+Time:        14.155 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+One earlier parallel `npx jest` run was interrupted by an unrelated Jest worker SIGSEGV in `apps/mobile/src/__tests__/cards_screen.test.tsx`; the rerun above passed with no test skipped or guard weakened. All 72 lint warnings are pre-existing.
+
+### NOT VERIFIED — Bantay chat quality fix
+
+- NOT VERIFIED — hosted deployment, real Gemini behaviour, RLS proof, live SSE progress, real cards and hosted message sources. No `.env` read, hosted query/write, push or PR.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type and the visual `Show more` state.
+- NOT VERIFIED — AI/Security/UI reviewer sign-off. The quality fix changes source and shared contracts; captain must redeploy the function after review so the server and app agree.
+- The quota-refund fix is a separate queued commit and was not started here.

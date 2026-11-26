@@ -195,8 +195,58 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
       quota_remaining: 0,
     });
     expect(normalizeBantayChatResponse({ reply: '', session_id: 's' })).toBeNull();
-    expect(BANTAY_CHAT_ACTION_IDS).toHaveLength(7);
+    expect(BANTAY_CHAT_ACTION_IDS).toEqual([
+      'open_bantay',
+      'open_profile_security',
+      'open_transfer',
+      'open_activity',
+      'open_bills',
+      'open_schedules',
+      'open_support',
+      'open_change_password',
+    ]);
     expect(normalizeBantayChatMessage('ok')).toBe('ok');
+  });
+
+  it('accepts every allow-listed source and drops an unknown one', () => {
+    for (const source of ['ai', 'article', 'fallback', 'refusal', 'curated', 'card']) {
+      expect(normalizeBantayChatResponse({ ...ANSWER, source })?.source).toBe(source);
+    }
+    expect(normalizeBantayChatResponse({ ...ANSWER, source: 'system' })?.source).toBe(
+      'fallback'
+    );
+  });
+
+  it('keeps a curated answer with a valid language and empty used steps', () => {
+    expect(
+      normalizeBantayChatResponse({
+        ...ANSWER,
+        source: 'curated',
+        language: 'cebuano',
+        used_steps: [],
+      })
+    ).toEqual({
+      ...NORMALIZED_ANSWER,
+      source: 'curated',
+      language: 'cebuano',
+      used_steps: [],
+    });
+  });
+
+  it('drops unknown language and steps, and de-duplicates known steps', () => {
+    const normalized = normalizeBantayChatResponse({
+      ...ANSWER,
+      language: 'klingon',
+      used_steps: ['checking_guide', 'unknown_step', 'checking_guide', 'writing', 42],
+    });
+    expect(normalized).toEqual({
+      ...NORMALIZED_ANSWER,
+      used_steps: ['checking_guide', 'writing'],
+    });
+    expect(Object.prototype.hasOwnProperty.call(normalized, 'language')).toBe(false);
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, used_steps: 'writing' })?.used_steps
+    ).toBeUndefined();
   });
 
   it('keeps optional safe detail for Show more and drops unsafe detail', () => {

@@ -68,4 +68,30 @@ describe('Bantay chat SSE wire format', () => {
       { event: 'error', data: { error: 'Invalid request' } },
     ]);
   });
+
+  it('carries the server-owned language and used steps in an answer frame', () => {
+    const answer = formatBantayChatSSE('answer', {
+      reply: 'ok',
+      actions: ['open_change_password'],
+      source: 'curated',
+      language: 'cebuano',
+      used_steps: [],
+      session_id: 'session',
+      quota_remaining: 27,
+    });
+    expect(frames(answer)).toEqual([
+      {
+        event: 'answer',
+        data: {
+          reply: 'ok',
+          actions: ['open_change_password'],
+          source: 'curated',
+          language: 'cebuano',
+          used_steps: [],
+          session_id: 'session',
+          quota_remaining: 27,
+        },
+      },
+    ]);
+  });
 });

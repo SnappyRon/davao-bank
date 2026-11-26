@@ -5,24 +5,36 @@
  */
 
 import {
+  BANTAY_CHAT_ABUSE_ANSWERS,
   BANTAY_CHAT_ALLOWED_AMOUNT_TOKENS,
-  BANTAY_CHAT_OUT_OF_SCOPE_REPLY,
-  BANTAY_CHAT_REFUSAL_REPLY,
-  isBantayChatActionId,
+  BANTAY_CHAT_HELP_TOPICS,
+  BANTAY_CHAT_IDENTITY_ANSWERS,
+  BANTAY_CHAT_MODEL_ANSWERS,
+  BANTAY_CHAT_OTHER_USER_ANSWERS,
+  BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS,
+  BANTAY_CHAT_REFUSAL_ANSWERS,
+  actionsForTopic,
+  isBantayChatLanguage,
+  isBantayChatTopic,
   type BantayChatActionId,
+  type BantayChatLanguage,
+  type BantayChatTopic,
 } from './chatConfig.ts';
 import { isSafeExplanation, isValidExplanationForFacts } from './gemini.ts';
 import { NEUTRAL_CHAT_FACTS } from './chatContext.ts';
 import type { BantayFacts } from './facts.ts';
 
 export interface ChatModelOutput {
+  topic: string;
+  language: string;
   reply: string;
-  actions: string[];
   refused: boolean;
 }
 
 export type ValidatedChatOutput = {
   valid: true;
+  topic: BantayChatTopic;
+  language: BantayChatLanguage;
   reply: string;
   actions: BantayChatActionId[];
   refused: boolean;
@@ -42,7 +54,13 @@ export type ChatValidationRule =
   | 'detail_words'
   | 'total_words'
   | 'action'
-  | 'refusal';
+  | 'refusal'
+  | 'topic'
+  | 'language'
+  | 'sentence_case'
+  | 'identity'
+  | 'model_transparency'
+  | 'topic_action';
 
 export type ChatValidationDetailedResult =
   ValidatedChatOutput | { valid: false; reason: ChatValidationRule };
@@ -61,6 +79,8 @@ export interface ChatValidationOptions {
   hideBalance?: boolean;
   /** Curated Show more copy supplied by the server, never by the model. */
   detail?: string | null;
+  /** Detected user language; the model's own field is authoritative but checked. */
+  languageHint?: BantayChatLanguage;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,19 +112,78 @@ export function parseChatModelOutput(raw: string): ChatModelOutput | null {
   }
   if (!isRecord(parsed)) return null;
   const keys = Object.keys(parsed).sort();
-  if (keys.join(',') !== 'actions,refused,reply') return null;
+  // Any extra key — including `actions`, `cards`, `detail` or `step` — is fatal.
+  if (keys.join(',') !== 'language,refused,reply,topic') return null;
   if (typeof parsed.reply !== 'string') return null;
   if (typeof parsed.refused !== 'boolean') return null;
-  if (
-    !Array.isArray(parsed.actions) ||
-    parsed.actions.some((action) => typeof action !== 'string')
-  )
+  if (typeof parsed.topic !== 'string' || typeof parsed.language !== 'string')
     return null;
   return {
+    topic: parsed.topic,
+    language: parsed.language,
     reply: parsed.reply,
-    actions: parsed.actions as string[],
     refused: parsed.refused,
   };
+}
+
+/** English/Filipino/Cebuano marker sets used to reject mixed-language replies. */
+const LANGUAGE_MARKERS: Record<BantayChatLanguage, RegExp> = {
+  english: /\b(ang|ng|ka|mo|ko|unsa|unsay|kay|og|pila|karon|nandito|nako|gihapon|mga)\b/i,
+  filipino: /\b(og|karon|gihapon|ania|makatabang|imong|makausab|makabalhin|bahin)\b/i,
+  cebuano:
+    /\b(babaguhin|pagkatapos|tumulong|magagawa|sarili|kung|natin|nila|diyan|iyan)\b/i,
+};
+
+/** Reject mixed-language text; a single short greeting is allowed in any language. */
+export function validateReplyLanguage(
+  reply: string,
+  language: BantayChatLanguage
+): boolean {
+  if (!isBantayChatLanguage(language)) return false;
+  const markers = LANGUAGE_MARKERS[language];
+  if (markers.test(reply)) return false;
+  if (countChatWords(reply) > 4) return true;
+  // A short answer has too little evidence; accept it when the lead is capitalised.
+  return isSentenceCase(reply);
+}
+
+/** First Latin-script letter must be upper case (§3.3). */
+export function isSentenceCase(reply: string): boolean {
+  const match = reply.match(/[\p{L}]/u);
+  return Boolean(match && match[0] === match[0].toUpperCase());
+}
+
+/** A curated identity answer must say "AI assistant" and never deny being AI. */
+export function validateIdentityAnswer(
+  reply: string,
+  language: BantayChatLanguage
+): boolean {
+  if (!isBantayChatLanguage(language)) return false;
+  if (!reply.includes('AI assistant')) return false;
+  if (
+    /\b(hindi po|not an? ai|not ai|i'm not|human|tawo|person|staff|customer service representative)\b/i.test(
+      reply
+    )
+  )
+    return false;
+  return reply === BANTAY_CHAT_IDENTITY_ANSWERS[language];
+}
+
+/** Model transparency must name the Gemini model and the masked/no-money limits. */
+export function validateModelAnswer(
+  reply: string,
+  language: BantayChatLanguage
+): boolean {
+  if (!isBantayChatLanguage(language)) return false;
+  return reply === BANTAY_CHAT_MODEL_ANSWERS[language];
+}
+
+/** Server-derived actions only; the model never supplies one (§8/A5.5). */
+export function actionAllowedForTopic(
+  topic: BantayChatTopic,
+  action: BantayChatActionId
+): boolean {
+  return actionsForTopic(topic).includes(action);
 }
 
 /** Return `changed` when unsafe markup was present — the caller must fall back. */
@@ -177,6 +256,25 @@ export function validateChatModelOutputDetailed(
   const maxChars = options.maxChars ?? 500;
   const reply = output.reply.trim();
   if (!reply || reply.length > maxChars) return { valid: false, reason: 'empty_or_long' };
+  if (Object.keys(output).sort().join(',') !== 'language,refused,reply,topic')
+    return { valid: false, reason: 'topic' };
+  if (!isBantayChatTopic(output.topic)) return { valid: false, reason: 'topic' };
+  if (!isBantayChatLanguage(output.language)) return { valid: false, reason: 'language' };
+  const topic = output.topic;
+  const language = output.language;
+  if (options.languageHint && options.languageHint !== language)
+    return { valid: false, reason: 'language' };
+  if (!validateReplyLanguage(reply, language))
+    return { valid: false, reason: 'language' };
+  if (!isSentenceCase(reply)) return { valid: false, reason: 'sentence_case' };
+  if (topic === 'identity' && !validateIdentityAnswer(reply, language))
+    return { valid: false, reason: 'identity' };
+  if (topic === 'model_transparency' && !validateModelAnswer(reply, language))
+    return { valid: false, reason: 'model_transparency' };
+  if (output.refused && (BANTAY_CHAT_HELP_TOPICS as readonly string[]).includes(topic))
+    return { valid: false, reason: 'refusal' };
+  if (output.refused && topic !== 'unsafe' && topic !== 'out_of_scope')
+    return { valid: false, reason: 'refusal' };
   const replyWords = countChatWords(reply);
   if (replyWords > 25) return { valid: false, reason: 'reply_words' };
   if (options.detail !== undefined && options.detail !== null) {
@@ -220,27 +318,27 @@ export function validateChatModelOutputDetailed(
   if (options.articleText && !isFaithfulToArticle(reply, options.articleText))
     return { valid: false, reason: 'article_fidelity' };
 
-  const seen = new Set<string>();
-  const actions: BantayChatActionId[] = [];
-  for (const action of output.actions) {
-    if (seen.has(action)) continue;
-    seen.add(action);
-    if (!isBantayChatActionId(action)) return { valid: false, reason: 'action' };
-    actions.push(action);
+  // Model output never carries actions; the server maps them from the topic.
+  if (output.refused && topic !== 'out_of_scope') {
+    const refusedReplies = [
+      BANTAY_CHAT_REFUSAL_ANSWERS[language],
+      BANTAY_CHAT_OTHER_USER_ANSWERS[language],
+    ];
+    if (!refusedReplies.includes(reply)) return { valid: false, reason: 'refusal' };
   }
-  if (actions.length > 1) return { valid: false, reason: 'action' };
+  if (topic === 'out_of_scope' && reply !== BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS[language])
+    return { valid: false, reason: 'refusal' };
+  if (topic === 'abuse' && reply !== BANTAY_CHAT_ABUSE_ANSWERS[language])
+    return { valid: false, reason: 'refusal' };
 
-  if (output.refused) {
-    if (reply !== BANTAY_CHAT_REFUSAL_REPLY && reply !== BANTAY_CHAT_OUT_OF_SCOPE_REPLY)
-      return { valid: false, reason: 'refusal' };
-    if (reply === BANTAY_CHAT_OUT_OF_SCOPE_REPLY) {
-      return { valid: true, reply, actions: [], refused: true };
-    }
-    if (actions.some((action) => action !== 'open_bantay' && action !== 'open_support'))
-      return { valid: false, reason: 'refusal' };
-  }
-
-  return { valid: true, reply, actions, refused: output.refused };
+  return {
+    valid: true,
+    topic,
+    language,
+    reply,
+    actions: [],
+    refused: output.refused,
+  };
 }
 
 /** Strict validator used by the pipeline; details are available for logs only. */

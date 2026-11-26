@@ -64,7 +64,7 @@ const LOOKUP_RULES: ReadonlyArray<{
       /\btransfer\s+limit\b/i,
       /\blimit\b.{0,30}\btoday\b/i,
       /\bhow\s+much\s+(can\s+i\s+send|is\s+left)\b/i,
-      /\bpila\s+ang\s+(limit|nahabilin)\b/i,
+      /\bpila\s+ang\s+(?:\w+\s+){0,2}(limit|nahabilin)\b/i,
     ],
   },
   {

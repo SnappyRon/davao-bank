@@ -21,16 +21,95 @@ export interface ChatHelpArticle {
   intents: readonly string[];
   action: BantayChatActionId;
   text: string;
+  /** Server-built leads in each supported reply language (quality fixes §2.5). */
+  filipino?: string;
+  cebuano?: string;
   taglish?: string;
   /** Set when this guide is paired with a server-built lookup card. */
   card?: BantayChatLookup;
   textWithoutCard?: string;
+  filipinoWithoutCard?: string;
+  cebuanoWithoutCard?: string;
   detail?: string;
+  detailFilipino?: string;
+  detailCebuano?: string;
   detailTaglish?: string;
   taglishWithoutCard?: string;
 }
 
 export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
+  {
+    id: 'password-change',
+    version: 1,
+    title: 'Change your password',
+    intents: [
+      'change password',
+      'change my password',
+      'how do i change my password',
+      'how to change my password',
+      'unsaon pag change sa password',
+      'unsaon pag-usab sa password',
+      'paano ko babaguhin ang password',
+    ],
+    action: 'open_change_password',
+    text: 'Open Profile, then Security, and choose Change password.',
+    filipino:
+      'Buksan ang Profile, pagkatapos ang Security, at piliin ang Change password.',
+    cebuano: 'Ablihi ang Profile, dayon Security, ug pilia ang Change password.',
+    detail:
+      'Chat can show you where to change it, but it cannot change your password. Use your current password and an authenticator code.',
+    detailFilipino:
+      'Pwede ipakita ng chat kung saan ito babaguhin, pero hindi nito mababago ang password mo. Gamitin ang kasalukuyan mong password at authenticator code.',
+    detailCebuano:
+      'Makita sa chat kung asa kini usbon, apan dili ni mausab ang imong password. Gamita ang imong kasamtangang password ug authenticator code.',
+  },
+  {
+    id: 'freeze-card',
+    version: 1,
+    title: 'Freeze your card',
+    intents: [
+      'freeze my card',
+      'how do i freeze my card',
+      'how to freeze my card',
+      'unsaon pag-freeze sa card',
+      'paano i-freeze ang card',
+    ],
+    action: 'open_bantay',
+    text: 'Open Bantay, tap Freeze card, and confirm. New card payments stop right away.',
+    filipino:
+      'Buksan ang Bantay, i-tap ang Freeze card, at kumpirmahin. Agad na humihinto ang bagong card payments.',
+    cebuano:
+      'Ablihi ang Bantay, i-tap ang Freeze card, ug kumpirma. Mohunong dayon ang bag-ong card payments.',
+    detail:
+      'Existing scheduled card payments pause until you unfreeze the card. No money is moved or deleted.',
+    detailFilipino:
+      'Humihinto ang mga nakaiskedyul na card payments hangga hindi mo muling binubuksan ang card. Walang pera ang gumalaw o nawala.',
+    detailCebuano:
+      'Ma-pause ang mga naka-iskedyul nga card payments hangtod ma-unfreeze nimo ang card. Wala kwarta nga molihok o mawala.',
+  },
+  {
+    id: 'update-details',
+    version: 1,
+    title: 'Update your details',
+    intents: [
+      'update my details',
+      'how do i update my details',
+      'change my email address',
+      'unsaon pag-usab sa details',
+      'paano ko ia-update ang details',
+    ],
+    action: 'open_profile_security',
+    text: 'Open Profile, then Security, and choose Update details.',
+    filipino:
+      'Buksan ang Profile, pagkatapos ang Security, at piliin ang Update details.',
+    cebuano: 'Ablihi ang Profile, dayon Security, ug pilia ang Update details.',
+    detail:
+      'Chat can show you where to update them, but it cannot change your details. Confirm with your password and authenticator code.',
+    detailFilipino:
+      'Pwede ipakita ng chat kung saan ito ia-update, pero hindi nito mababago ang details mo. Kumpirmahin gamit ang password at authenticator code.',
+    detailCebuano:
+      'Makita sa chat kung asa kini i-update, apan dili ni mausab ang imong details. Kumpirma gamit ang password ug authenticator code.',
+  },
   {
     id: 'lock-account',
     version: 2,
@@ -43,11 +122,21 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'stop payments',
       'i think someone has my account',
       'unsaon pag lock sa account',
+      'unsaon pag-lock ang account',
+      'paano i-lock ang account',
     ],
     action: 'open_bantay',
     text: 'Open Bantay, tap Lock my account, and confirm. Outgoing payments stop right away.',
+    filipino:
+      'Buksan ang Bantay, i-tap ang Lock my account, at kumpirmahin. Agad na humihinto ang outgoing payments.',
+    cebuano:
+      'Ablihi ang Bantay, i-tap ang Lock my account, ug kumpirma. Mohunong dayon ang outgoing payments.',
     detail:
       'Scheduled payments pause. You can still sign in to see what happened. No money is moved or deleted.',
+    detailFilipino:
+      'Humihinto ang scheduled payments. Makakapag-sign in ka pa rin para makita ang nangyari. Walang pera ang gumalaw o nawala.',
+    detailCebuano:
+      'Ma-pause ang scheduled payments. Makasign in ka gihapon aron makita kung unsay nahitabo. Wala kwarta nga molihok o mawala.',
     taglish:
       'Ablihi ang Bantay, i-tap ang Lock my account, ug confirm. Mohunong dayon ang outgoing payments.',
     detailTaglish:
@@ -76,13 +165,25 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'change limit',
       'how much can i send',
       'whats my daily limit',
+      'pila ang limit karon',
+      'limit ko karon',
+      'ilang oras bago mag-epekto ang pagtaas',
+      'pila ang akong limit karon',
     ],
     action: 'open_profile_security',
     card: 'daily_limit',
     text: "Here's your limit today. You can change it in Security settings.",
+    filipino: 'Narito ang limit mo ngayon. Mababago mo ito sa Security settings.',
+    cebuano: 'Ania ang imong limit karon. Mabag-o nimo kini sa Security settings.',
     textWithoutCard: 'You can see your limit in Bantay.',
+    filipinoWithoutCard: 'Ang pagtaas ng limit ay nalalapat pagkatapos ng 12 oras.',
+    cebuanoWithoutCard: 'Ang pagpataas molihok human sa 12 ka oras.',
     detail:
       'Lowering a limit takes effect right away. Raising it takes effect after 12 hours. Chat cannot change your limit.',
+    detailFilipino:
+      'Agad na nalalapat ang pagbaba ng limit. Ang pagtaas ay nalalapat pagkatapos ng 12 oras. Hindi binabago ng chat ang limit mo.',
+    detailCebuano:
+      'Ang pagpaubos molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Dili mausab sa chat ang imong limit.',
     taglish: 'Ania ang imong limit karon. Mabag-o nimo kini sa Security settings.',
     taglishWithoutCard: 'Makita nimo ang imong limit sa Bantay.',
     detailTaglish:
@@ -97,6 +198,9 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'why was my payment checked',
       'confirmation required',
       'payment check',
+      'ngano gi-check ang payment',
+      'unsa ang alert',
+      'any alerts',
     ],
     action: 'open_activity',
     text: 'Bantay asks you to confirm a payment when something looks different.',
@@ -156,6 +260,8 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'authenticator',
       'otp setup',
       'how do i turn on two-step',
+      'unsaon pag-on ang two-step',
+      'paano i-on ang two-step',
     ],
     action: 'open_profile_security',
     text: 'Set up two-step verification in Profile, then Security.',
@@ -191,7 +297,7 @@ function normalise(value: string): string {
 /** Deterministic alias match. A tie or a weak match is treated as no match. */
 export function findChatArticle(
   message: string,
-  language: ChatLanguage = 'english'
+  _language: ChatLanguage = 'english'
 ): ChatHelpArticle | null {
   const text = normalise(message);
   if (!text) return null;
@@ -202,12 +308,6 @@ export function findChatArticle(
       if (needle && text.includes(needle)) score += needle.length;
     }
     if (text.includes(normalise(article.id.replace(/-/g, ' ')))) score += 8;
-    if (language === 'taglish' && article.taglish) {
-      for (const sentence of article.taglish.split(/[.!?]/)) {
-        const needle = normalise(sentence);
-        if (needle.length > 8 && text.includes(needle)) score += needle.length;
-      }
-    }
     return { article, score };
   }).sort((a, b) => b.score - a.score);
 
@@ -226,9 +326,20 @@ export function chatArticleText(
   language: ChatLanguage,
   cardPresent = false
 ): string {
-  if (language === 'taglish') {
+  if (language === 'filipino') {
     return (
-      (!cardPresent && article.taglishWithoutCard) || article.taglish || article.text
+      (!cardPresent && article.filipinoWithoutCard) ||
+      article.filipino ||
+      article.taglish ||
+      article.text
+    );
+  }
+  if (language === 'cebuano' || String(language) === 'taglish') {
+    return (
+      (!cardPresent && (article.cebuanoWithoutCard || article.taglishWithoutCard)) ||
+      article.cebuano ||
+      article.taglish ||
+      article.text
     );
   }
   return (!cardPresent && article.textWithoutCard) || article.text;
@@ -239,7 +350,12 @@ export function chatArticleDetail(
   article: ChatHelpArticle,
   language: ChatLanguage
 ): string | null {
-  const detail = language === 'taglish' ? article.detailTaglish : article.detail;
+  const detail =
+    language === 'filipino'
+      ? article.detailFilipino || article.detail
+      : language === 'cebuano' || String(language) === 'taglish'
+        ? article.detailCebuano || article.detailTaglish || article.detail
+        : article.detail;
   return typeof detail === 'string' && detail.trim() ? detail : null;
 }
 
