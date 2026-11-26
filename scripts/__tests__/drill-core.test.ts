@@ -1,9 +1,16 @@
 import {
   ALLOWED_TARGETS,
+  DEMO_TARGETS,
+  DEMO_WARNING_TEXT,
   TARGET_GUARD_MESSAGE,
+  VERIFIED_AUTHENTICATOR_MESSAGE,
   DrillStep,
+  demoConfirmMessage,
+  demoOptInEnabled,
   errorCode,
+  guardDemoFactors,
   guardDrillTarget,
+  isDemoTarget,
   manilaTime,
   parseCommand,
   parseIntensity,
@@ -15,6 +22,7 @@ import {
   statusLabel,
   transition,
 } from '../lib/drill-core';
+import { pageHtml } from '../lib/drill-page';
 
 const [A, B] = ALLOWED_TARGETS;
 
@@ -39,6 +47,122 @@ describe('Bantay drill target guard', () => {
       ok: false,
       reason: TARGET_GUARD_MESSAGE,
     });
+  });
+});
+
+describe('Bantay drill opt-in demo targets', () => {
+  const [demoA, demoB] = DEMO_TARGETS;
+
+  it('enables demo targets only for the literal opt-in value', () => {
+    expect(demoOptInEnabled('1')).toBe(true);
+    expect(demoOptInEnabled('true')).toBe(false);
+    expect(demoOptInEnabled(1)).toBe(false);
+    expect(demoOptInEnabled(undefined)).toBe(false);
+  });
+
+  it('refuses demo targets without the opt-in, exactly as before', () => {
+    for (const target of [demoA, demoB]) {
+      expect(guardDrillTarget(target, A, B)).toEqual({
+        ok: false,
+        reason: TARGET_GUARD_MESSAGE,
+      });
+      expect(
+        guardDrillTarget(target, A, B, { allowDemo: false, confirm: 'customer1' })
+      ).toEqual({ ok: false, reason: TARGET_GUARD_MESSAGE });
+    }
+  });
+
+  it('always refuses admin and other addresses, even with the opt-in and a confirm', () => {
+    for (const target of [
+      'test-admin@davaobank.ph',
+      'admin@davaobank.ph',
+      'billers@davaobank.ph',
+      A.toUpperCase(),
+      '',
+      undefined,
+    ]) {
+      expect(
+        guardDrillTarget(target, A, B, {
+          allowDemo: true,
+          confirm: 'customer1',
+        })
+      ).toEqual({ ok: false, reason: TARGET_GUARD_MESSAGE });
+    }
+  });
+
+  it('still refuses overridden test addresses with the demo opt-in', () => {
+    expect(
+      guardDrillTarget(A, 'customer1@davaobank.ph', B, {
+        allowDemo: true,
+        confirm: 'customer1',
+      })
+    ).toEqual({ ok: false, reason: TARGET_GUARD_MESSAGE });
+    expect(
+      guardDrillTarget(A, A, 'customer2@davaobank.ph', {
+        allowDemo: true,
+        confirm: 'customer1',
+      })
+    ).toEqual({ ok: false, reason: TARGET_GUARD_MESSAGE });
+  });
+
+  it('accepts demo targets only with the matching typed local part', () => {
+    expect(
+      guardDrillTarget(demoA, A, B, { allowDemo: true, confirm: 'customer1' })
+    ).toEqual({ ok: true, target: demoA });
+    expect(
+      guardDrillTarget(demoB, A, B, { allowDemo: true, confirm: ' customer2 ' })
+    ).toEqual({ ok: true, target: demoB });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['other account local part', 'customer2'],
+    ['full email', demoA],
+    ['non-string', 1234],
+  ])('refuses demo confirmation: %s', (_label, confirm) => {
+    expect(guardDrillTarget(demoA, A, B, { allowDemo: true, confirm })).toEqual({
+      ok: false,
+      reason: demoConfirmMessage(demoA),
+    });
+  });
+
+  it('needs no confirmation for dedicated test targets', () => {
+    expect(guardDrillTarget(A, A, B, { allowDemo: true, confirm: undefined })).toEqual({
+      ok: true,
+      target: A,
+    });
+    expect(isDemoTarget(A)).toBe(false);
+    expect(isDemoTarget(demoA)).toBe(true);
+  });
+
+  it('refuses a demo account with a real verified authenticator', () => {
+    expect(guardDemoFactors([])).toEqual({ ok: true, value: true });
+    expect(guardDemoFactors([{ status: 'unverified', factor_type: 'totp' }])).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(guardDemoFactors([{ status: 'verified', factor_type: 'totp' }])).toEqual({
+      ok: false,
+      reason: VERIFIED_AUTHENTICATOR_MESSAGE,
+    });
+    expect(guardDemoFactors([{ status: 'verified' }])).toEqual({
+      ok: false,
+      reason: VERIFIED_AUTHENTICATOR_MESSAGE,
+    });
+  });
+
+  it('renders the red warning and confirmation only when opted in', () => {
+    const enabled = pageHtml({ demoEnabled: true });
+    const disabled = pageHtml({ demoEnabled: false });
+    expect(enabled).toContain(DEMO_WARNING_TEXT);
+    expect(enabled).toContain('class="warning"');
+    expect(enabled).toContain('id="demo-confirm"');
+    expect(enabled).toContain('value="customer1@davaobank.ph"');
+    expect(disabled).not.toContain(DEMO_WARNING_TEXT);
+    expect(disabled).not.toContain('id="demo-confirm"');
+    expect(disabled).not.toContain('value="customer1@davaobank.ph"');
+    expect(enabled).toContain('demoConfirm.value.trim() === demoLocal(targetEl.value)');
   });
 });
 

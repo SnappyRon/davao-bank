@@ -16,8 +16,11 @@ import { createClient } from '@supabase/supabase-js';
 import {
   ALLOWED_TARGETS,
   STEP_NAMES,
+  demoOptInEnabled,
   errorCode,
+  guardDemoFactors,
   guardDrillTarget,
+  isDemoTarget,
   manilaTime,
   parseCommand,
   parseIntensity,
@@ -29,7 +32,7 @@ import {
   statusLabel,
   transition,
 } from './lib/drill-core.ts';
-import { PAGE_HTML } from './lib/drill-page.ts';
+import { pageHtml } from './lib/drill-page.ts';
 import { temporaryStepUp, withStepUpCleanup } from './lib/step-up.ts';
 import { TEST_ADMIN, TEST_CUSTOMER_A, TEST_CUSTOMER_B } from './lib/test-accounts.ts';
 
@@ -48,6 +51,7 @@ const ANON_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const PASSWORD = process.env.SEED_PASSWORD || process.env.E2E_PASSWORD || '';
+const DEMO_OPT_IN = demoOptInEnabled(process.env.DRILL_ALLOW_DEMO_ACCOUNTS);
 
 // Refuse before creating any client or making any request. Env overrides of
 // the test addresses cannot widen the allow-list.
@@ -59,6 +63,11 @@ if (startupGuard) {
   console.log(startupGuard.reason);
   process.exit(2);
 }
+console.log(
+  DEMO_OPT_IN
+    ? 'Demo targets are enabled by DRILL_ALLOW_DEMO_ACCOUNTS=1; typed confirmation is required.'
+    : 'Demo targets are disabled. Only dedicated test accounts are available.'
+);
 
 const makeClient = (key) =>
   createClient(SUPABASE_URL, key, {
@@ -99,6 +108,7 @@ function snapshot() {
     target: state.target,
     steps: state.steps,
     intensity: state.intensity,
+    demoOptIn: DEMO_OPT_IN,
     observe: state.observe,
     requests: state.requests,
     maxTotalRequests: MAX_TOTAL_REQUESTS,
@@ -322,6 +332,44 @@ async function ensureObserverSession() {
   return true;
 }
 
+/**
+ * Demo-account preflight. This is a read-only MFA factor list: a real verified
+ * authenticator is never enrolled, changed or removed. The temporary factor
+ * used by steps 3/4 is registered only after this check passes.
+ */
+async function checkDemoFactors(target) {
+  if (!SUPABASE_URL || !ANON_KEY || !PASSWORD) {
+    return {
+      ok: false,
+      reason:
+        'NOT VERIFIED — live URL, keys and SEED_PASSWORD/E2E_PASSWORD are required.',
+    };
+  }
+  const client = makeClient(ANON_KEY);
+  try {
+    const signed = await client.auth.signInWithPassword({
+      email: target,
+      password: PASSWORD,
+    });
+    if (signed.error || !signed.data?.user) {
+      return {
+        ok: false,
+        reason: 'NOT VERIFIED — demo account sign-in failed; drill refused.',
+      };
+    }
+    const factors = await client.auth.mfa.listFactors();
+    if (factors.error || !factors.data) {
+      return {
+        ok: false,
+        reason: 'NOT VERIFIED — demo account factors could not be read; drill refused.',
+      };
+    }
+    return guardDemoFactors(factors.data.totp || []);
+  } finally {
+    await client.auth.signOut({ scope: 'local' });
+  }
+}
+
 /** Admin case list is read server-side through the aal2-gated RPC, never via a direct table read. */
 async function ensureAdminCaseObserver() {
   if (!PASSWORD || !ANON_KEY || observationHalted()) return null;
@@ -423,7 +471,7 @@ async function runObservation() {
     if (settings.locked === true && protective && state.status !== 'frozen') {
       state.status = 'frozen';
       state.message =
-        'Frozen by Bantay. Attacker loop stopped; Reset to unlock the test account.';
+        'Frozen by Bantay. Attacker loop stopped; Reset to unlock the selected account.';
       controller.abort();
     } else if (state.message === 'Ready. Start a drill when the owner is watching.') {
       state.message = labels.length
@@ -821,8 +869,10 @@ async function runDrill() {
 async function cleanup() {
   const notes = [];
   try {
-    // withStepUpCleanup removes every temporary factor and clears the helper's
-    // fixture registry even when a staff step fails, so a later Reset is safe.
+    // withStepUpCleanup removes every temporary factor this console created and
+    // clears the helper's fixture registry even when a staff step fails. Demo
+    // targets use this same path: a verified authenticator was refused at Start,
+    // so no existing real factor can be removed here.
     await withStepUpCleanup(async () => {
       // Cleanup uses the staff paths from the shared contract only:
       // admin_unlock_user with aal2, and admin_update_security_case. No direct
@@ -920,7 +970,7 @@ async function cleanup() {
   state.status = notes.length ? 'not verified' : 'idle';
   state.message = notes.length
     ? notes.join(' ')
-    : 'Reset complete. The selected test account is ready.';
+    : 'Reset complete. The selected account is ready.';
   console.log(state.message);
   broadcast();
 }
@@ -931,7 +981,10 @@ async function handleCommand(body) {
     return { httpStatus: 400, payload: { ok: false, reason: parsed.reason } };
 
   if (parsed.value === 'start') {
-    const guard = guardDrillTarget(body.target, TEST_CUSTOMER_A, TEST_CUSTOMER_B);
+    const guard = guardDrillTarget(body.target, TEST_CUSTOMER_A, TEST_CUSTOMER_B, {
+      allowDemo: DEMO_OPT_IN,
+      confirm: body.confirm,
+    });
     if (!guard.ok) {
       state.status = 'not verified';
       state.message = guard.reason;
@@ -950,6 +1003,17 @@ async function handleCommand(body) {
     const next = transition(state.status, 'start');
     if (!next.ok) return { httpStatus: 409, payload: { ok: false, reason: next.reason } };
 
+    if (isDemoTarget(guard.target)) {
+      const factors = await checkDemoFactors(guard.target);
+      if (!factors.ok) {
+        state.status = 'not verified';
+        state.message = factors.reason;
+        console.log(factors.reason);
+        broadcast();
+        return { httpStatus: 403, payload: { ok: false, reason: factors.reason } };
+      }
+    }
+
     controller = new AbortController();
     resumeWaiters = [];
     deps = null;
@@ -964,7 +1028,9 @@ async function handleCommand(body) {
     state.lastEvents = [];
     state.activeStep = state.steps[0];
     state.status = next.value;
-    state.message = 'Drill started. Only test accounts are in scope.';
+    state.message = isDemoTarget(guard.target)
+      ? 'Drill started on an opted-in demo account. Reset unlocks it.'
+      : 'Drill started. Only test accounts are in scope.';
     broadcast();
     startObservation();
     void runDrill();
@@ -1013,7 +1079,7 @@ async function handleCommand(body) {
   resolveResume();
   stopObservation();
   state.status = next.value;
-  state.message = 'Resetting the selected test account…';
+  state.message = 'Resetting the selected account…';
   broadcast();
   void cleanup();
   return { httpStatus: 200, payload: { ok: true } };
@@ -1067,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
       ...SECURITY_HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
     });
-    res.end(PAGE_HTML);
+    res.end(pageHtml({ demoEnabled: DEMO_OPT_IN }));
     return;
   }
   if (req.method === 'GET' && url.pathname === '/api/state') {

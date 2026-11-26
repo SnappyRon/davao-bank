@@ -10,30 +10,99 @@ export const ALLOWED_TARGETS = [
   'test-customer-b@davaobank.ph',
 ] as const;
 
-export type DrillTarget = (typeof ALLOWED_TARGETS)[number];
+/**
+ * Demo accounts are never available by default. They are literal addresses:
+ * no environment variable can rename or add to this list.
+ */
+export const DEMO_TARGETS = ['customer1@davaobank.ph', 'customer2@davaobank.ph'] as const;
+
+export type TestTarget = (typeof ALLOWED_TARGETS)[number];
+export type DemoTarget = (typeof DEMO_TARGETS)[number];
+export type DrillTarget = TestTarget | DemoTarget;
 
 export const TARGET_GUARD_MESSAGE =
   'NOT VERIFIED — drill target must be test-customer-a@davaobank.ph or test-customer-b@davaobank.ph';
 
+export const DEMO_WARNING_TEXT =
+  'This freezes a real demo account and signs it out everywhere. Reset unlocks it.';
+
+export const VERIFIED_AUTHENTICATOR_MESSAGE =
+  'NOT VERIFIED — demo account has a verified authenticator; drill refused.';
+
+export function demoConfirmMessage(target: DrillTarget | string): string {
+  return `NOT VERIFIED — type ${demoLocalPart(target)} to confirm the demo account target.`;
+}
+
+/** Only the literal opt-in value enables demo targets; no env file is read. */
+export function demoOptInEnabled(value: unknown): boolean {
+  return value === '1';
+}
+
+export function isTestTarget(value: unknown): value is TestTarget {
+  return (
+    typeof value === 'string' && (ALLOWED_TARGETS as readonly string[]).includes(value)
+  );
+}
+
+export function isDemoTarget(value: unknown): value is DemoTarget {
+  return typeof value === 'string' && (DEMO_TARGETS as readonly string[]).includes(value);
+}
+
+export function demoLocalPart(target: DrillTarget | string): string {
+  const at = target.indexOf('@');
+  return at > 0 ? target.slice(0, at) : '';
+}
+
+export type GuardOptions = { allowDemo?: boolean; confirm?: unknown };
+
 export type GuardResult =
   { ok: true; target: DrillTarget } | { ok: false; reason: string };
 
-/** The allow-list is literal: an env override of either address refuses the run. */
+/**
+ * The allow-list is literal: an env override of either test address refuses the
+ * run. Demo targets need the explicit opt-in and the typed local part. Admin
+ * and every other address are always refused with the original message.
+ */
 export function guardDrillTarget(
   requested: unknown,
   resolvedA: unknown,
-  resolvedB: unknown
+  resolvedB: unknown,
+  options: GuardOptions = {}
 ): GuardResult {
   if (resolvedA !== ALLOWED_TARGETS[0] || resolvedB !== ALLOWED_TARGETS[1]) {
     return { ok: false, reason: TARGET_GUARD_MESSAGE };
   }
-  if (
-    typeof requested !== 'string' ||
-    !ALLOWED_TARGETS.includes(requested as DrillTarget)
-  ) {
-    return { ok: false, reason: TARGET_GUARD_MESSAGE };
+  if (isTestTarget(requested)) {
+    return { ok: true, target: requested };
   }
-  return { ok: true, target: requested as DrillTarget };
+  if (isDemoTarget(requested)) {
+    if (!options.allowDemo) {
+      return { ok: false, reason: TARGET_GUARD_MESSAGE };
+    }
+    const confirmation =
+      typeof options.confirm === 'string' ? options.confirm.trim() : '';
+    if (confirmation !== demoLocalPart(requested)) {
+      return { ok: false, reason: demoConfirmMessage(requested) };
+    }
+    return { ok: true, target: requested };
+  }
+  return { ok: false, reason: TARGET_GUARD_MESSAGE };
+}
+
+export type MfaFactorView = { status?: unknown; factor_type?: unknown };
+
+/** Read-only preflight: an existing verified authenticator is never touched. */
+export function guardDemoFactors(factors: readonly MfaFactorView[]): ParseResult<true> {
+  const verified = factors.some(
+    (factor) =>
+      factor?.status === 'verified' &&
+      (factor.factor_type === undefined ||
+        factor.factor_type === null ||
+        factor.factor_type === 'totp')
+  );
+  return verified
+    ? { ok: false, reason: VERIFIED_AUTHENTICATOR_MESSAGE }
+    : { ok: true, value: true };
 }
 
 export const STEP_IDS = [1, 2, 3, 4, 5] as const;
