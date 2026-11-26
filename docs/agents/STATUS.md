@@ -4,15 +4,18 @@
 
 ## Now
 
-- **Active phase:** `Phase 8 · Fix — timeline and trust UI review findings` on `phase-8-protective-freeze-ui`, on top of merge `c878368` (which joined Stage 8X UI `0b35916` and backend merge `23ae91e`).ux-reviewer rejected `cfda479`/`0b35916` with one HIGH and two MEDIUM findings; all three are addressed here. No push, PR, hosted write, `.env` read, migration edit, money-engine edit, shared simulator or Metro.
-- **Fix 1 (HIGH):** removed all amount-band/threshold phrasing from user-facing Bantay copy. `apps/mobile/src/utils/bantayTemplates.ts` no longer emits `under/about/over ₱…` and now exports `stripAmountBands()`; `eventSummary()` and expanded explanations in `apps/mobile/src/utils/securityTimeline.ts` strip any stored band text before display. Tests cover every template kind, collapsed summaries and stored AI explanations.
-- **Fix 2 (MEDIUM):** app UI incident copy is English-only. `apps/mobile/src/utils/incidentCopy.ts` now exposes plain strings instead of `en/fil/ceb` objects; `BantayProtectScreen`, `HomeScreen`, `FloatingKada`, `FrozenMoneyGate` and `InboxScreen` callers and tests were updated. Chat still handles Filipino/Cebuano in its own frozen service copy.
-- **Fix 3 (MEDIUM):** `Mark all as reviewed` now uses one busy state, sequential `mark_event` calls without per-item toasts/reloads, one reload and one aggregate toast (`Marked N as reviewed.` or a partial-failure message). A ref guards double submission.
-- **Fix 4 (LOW):** `SecurityTimelineRow.tsx` uses one exported `ACTION_NEEDED_LABEL = 'Action needed'` for the visible pill and its accessibility label.
-- **Assigned to:** Backup Development Agent (OpenCode); implementation and all local checks complete, handed back for captain review and re-review by `ux-reviewer`.
-- **Exact next step:** captain reviews this fix commit and routes it back to `ux-reviewer`; owner/captain verify live incident mode and admin toggle, device VoiceOver/Dynamic Type at 360/402/440 pt, Maestro and Playwright.
-- **Last commit:** `Phase 8 · Fix — timeline and trust UI review findings` (this commit; hash reported to captain). Previous: `c878368 Phase 8 · Merge — phase-8-integration (bank incident backend)`.
-- **Blockers:** none locally. Live incident state, hosted RPC writes/toggles, device, VoiceOver, Dynamic Type, Maestro, Playwright, admin dialogs and reviewer sign-off NOT VERIFIED. No push, PR, hosted write, `.env` read or reviewer-owned file edit.
+- **Active phase:** Phase 8 · Stage 8Y — admin incident mode switch (clean rebuild) on `phase-8-incident-admin-v2` in `/Users/ronalbert/Personal Projects/davao-bank-incident-admin`. Base is integration tip `72054ec` (`phase-9-a11y`), which preserves `20261130400000_phase8_chat_quota_refund.sql`, `20261202000000_bank_incident_mode.sql` and all current mobile/shared work. Only the nine admin files from `b855a3f` were carried over; no apps/mobile, supabase or packages/shared file was taken from the old branch, and no minimal shared addition was needed.
+- **Assigned to:** Backup Development Agent (OpenCode); clean rebuild, typecheck and full Jest complete, handed back for captain review.
+- **Exact next step:** captain verifies that this branch merges cleanly into integration, routes it back to UX/Security as required, and the owner signs in with aal2 to run the read-only Playwright selector check after the hosted backend is ready.
+- **Last commit:** `Phase 8 · Stage 8Y — admin incident mode switch (clean)` (this commit; hash reported to captain). Prior attempts: `b855a3f` (UX fixes, bad base) and `5df33f9` (merge on bad base) are superseded.
+- **Blockers:** none locally. Hosted `get_bank_status`, `admin_start_incident`, `admin_end_incident`, live aal2 sign-in, Playwright execution, cross-tab banner propagation, device/VoiceOver and reviewer sign-off NOT VERIFIED. No push, PR, hosted write, `.env` read, UAT-row edit, dependency addition or money-engine change.
+
+### Clean Stage 8Y rebuild (2026-11-26, Phase 8 · Stage 8Y — admin incident mode switch (clean))
+
+- Captain rejected `b855a3f` because its old base deleted `20261130400000_phase8_chat_quota_refund.sql` and `20261202000000_bank_incident_mode.sql` and reverted about 35 mobile files. Rebuilt from integration tip `72054ec` instead and carried over only the nine `apps/admin` files changed between that base and `b855a3f`: `src/__tests__/incident_mode.test.tsx`, `src/__tests__/operations_dashboard.test.tsx`, `src/components/AdminShell.tsx`, `src/components/incident/*`, `src/components/operations/OperationsDashboard.tsx` and `src/components/ui/ConfirmDialog.tsx`. No `apps/mobile`, `supabase`, `packages/shared` or `e2e` file was taken from the old branch.
+- The base already contains the canonical `packages/shared/src/supabase/bankIncident.ts`, `BANK_PAUSED_MESSAGE` and both applied migrations, so no shared addition was necessary.
+- Real checks: `npm run typecheck` exit 0; `npm run test:unit -- --runInBand` `Test Suites: 97 passed, 97 total` / `Tests: 992 passed, 992 total`.
+- No push, PR, hosted write, `.env` read, UAT-row edit, dependency addition or money-engine change.
 
 ### Preserved Now — Stage 8X UI parent (`0b35916`)
 

@@ -21,6 +21,7 @@ import {
   type RangePreset,
   type WidgetState,
 } from '@/lib/operations';
+import { IncidentModeCard } from '../incident/IncidentModeCard';
 import { AllChartCards } from './OpsChartCards';
 import { OpsLiveFeed } from './OpsLiveFeed';
 import { OpsRecentActivity, OpsSecurityPanel } from './OpsPanels';
@@ -346,6 +347,8 @@ export function OperationsDashboard() {
 
   return (
     <div className={styles.dashboard}>
+      <IncidentModeCard />
+
       <div className={styles.topGrid}>
         <section
           className={`${styles.card} ${styles.hero}`}

@@ -108,6 +108,7 @@ jest.mock('@/lib/supabase-browser', () => ({
   }),
 }));
 
+import { IncidentModeProvider } from '../components/incident/IncidentModeProvider';
 import { AllChartCards } from '../components/operations/OpsChartCards';
 import { OperationsDashboard } from '../components/operations/OperationsDashboard';
 import { OpsLiveFeed } from '../components/operations/OpsLiveFeed';
@@ -343,6 +344,14 @@ function fireRetry(scope: ReturnType<typeof within>) {
   fireEvent.click(scope.getByRole('button', { name: 'Try again' }));
 }
 
+function renderDashboard() {
+  return render(
+    <IncidentModeProvider>
+      <OperationsDashboard />
+    </IncidentModeProvider>
+  );
+}
+
 async function waitForHero() {
   await waitFor(() =>
     expect(
@@ -532,7 +541,7 @@ describe('security panel and recent admin activity', () => {
 
 describe('dashboard integration', () => {
   it('has one hero, four distinct metrics and no duplicate stat tiles', async () => {
-    render(<OperationsDashboard />);
+    renderDashboard();
 
     await waitForHero();
     expect(screen.getByRole('heading', { name: 'Total volume' })).toBeInTheDocument();
@@ -546,7 +555,7 @@ describe('dashboard integration', () => {
   });
 
   it('switches presets, accepts custom dates and requests the previous period', async () => {
-    render(<OperationsDashboard />);
+    renderDashboard();
 
     expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute(
       'aria-pressed',
@@ -589,7 +598,7 @@ describe('dashboard integration', () => {
   });
 
   it('re-requests widgets from Refresh all', async () => {
-    render(<OperationsDashboard />);
+    renderDashboard();
     await waitForHero();
 
     const before = mockBackend.rpc.mock.calls.length;
