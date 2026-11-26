@@ -2,8 +2,9 @@
  * Davao Bank — Bantay chat request/response pipeline (Phase 8 · Stage 8N).
  *
  * Pure, Deno-loadable and injectable: the Edge Function supplies real Supabase
- * clients, Deno.env and fetch; Jest supplies mocks. The model is called only after
- * quota and global reservation succeed, and no tools or money/settings RPCs exist.
+ * clients, Deno.env and fetch; Jest supplies mocks. Only a delivered AI answer
+ * keeps a quota reservation; curated, guide, refusal and failed attempts refund
+ * it atomically. No tools or money/settings RPCs exist.
  */
 
 import {
@@ -308,12 +309,26 @@ async function loadLookupCard(
   }
 }
 
+type ReservationReason = BantayChatLimitReason | 'global_limit';
+
+type ReserveOutcome =
+  | { ok: true; id: string; quota_remaining?: number }
+  | { ok: false; reason?: ReservationReason };
+
+interface HeldReservation {
+  id: string;
+  quota_remaining?: number;
+}
+
 interface ProviderResult {
   text: string | null;
   attempts: number;
   blocked: boolean;
+  blockedReason?: ReservationReason;
   retryable: boolean;
   retryStatus?: number;
+  /** The slot still held after the final attempt; null once already refunded. */
+  reservation: HeldReservation | null;
 }
 
 function retryableStatus(status: number): boolean {
@@ -322,11 +337,12 @@ function retryableStatus(status: number): boolean {
 
 async function requestProvider(
   deps: BantayChatDeps,
-  userId: string,
   payload: string,
   apiKey: string,
   startedMs: number,
-  preReserved = false
+  reserve: () => Promise<ReserveOutcome>,
+  refund: (reservation: HeldReservation) => Promise<void>,
+  initialReservation: HeldReservation | null = null
 ): Promise<ProviderResult> {
   const doFetch = deps.fetchImpl ?? fetch;
   const sleep =
@@ -365,24 +381,31 @@ async function requestProvider(
   let attempts = 0;
   let retryable = false;
   let retryStatus: number | undefined;
-  // A lookup request reserves once before its read; retries still reserve here.
-  let reserved = preReserved;
   while (attempts < 2) {
-    // Reserve BEFORE every provider attempt, including the retry. Fail closed.
-    if (!reserved) {
-      const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
-        p_user_id: userId,
-      });
-      if (
-        reservation.error ||
-        !isRecord(reservation.data) ||
-        reservation.data.allowed !== true
-      ) {
-        return { text: null, attempts, blocked: true, retryable: false };
-      }
+    // Reserve BEFORE every provider attempt, including the retry. A failed
+    // attempt gives its slot back before the next reservation is made.
+    const outcome =
+      attempts === 0 && initialReservation
+        ? { ok: true as const, ...initialReservation }
+        : await reserve();
+    if (!outcome.ok) {
+      return {
+        text: null,
+        attempts,
+        blocked: true,
+        blockedReason: outcome.reason,
+        retryable: false,
+        reservation: null,
+      };
     }
-    reserved = false;
-    if (now() >= deadline) break;
+    const held: HeldReservation = {
+      id: outcome.id,
+      quota_remaining: outcome.quota_remaining,
+    };
+    if (now() >= deadline) {
+      await refund(held);
+      break;
+    }
     attempts += 1;
     let phase: 'fetch' | 'parse' = 'fetch';
     try {
@@ -399,6 +422,7 @@ async function requestProvider(
         deps.diagnostic?.(`model_http_${response.status}`);
         retryable = retryableStatus(response.status);
         retryStatus = response.status;
+        await refund(held);
         if (retryable && attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
           await sleep(
             BANTAY_CHAT_RETRY_MIN_MS +
@@ -408,15 +432,31 @@ async function requestProvider(
           );
           continue;
         }
-        return { text: null, attempts, blocked: false, retryable, retryStatus };
+        return {
+          text: null,
+          attempts,
+          blocked: false,
+          retryable,
+          retryStatus,
+          reservation: null,
+        };
       }
       phase = 'parse';
       const text = extractGeminiText(await response.json());
       if (!text) deps.diagnostic?.('model_parse');
-      return { text, attempts, blocked: false, retryable: false };
+      // A text-less response is still a failed attempt and must not consume.
+      if (!text) await refund(held);
+      return {
+        text,
+        attempts,
+        blocked: false,
+        retryable: false,
+        reservation: text ? held : null,
+      };
     } catch {
       deps.diagnostic?.(phase === 'parse' ? 'model_parse' : 'model_timeout');
       retryable = true;
+      await refund(held);
       if (attempts < 2 && now() + BANTAY_CHAT_TIMEOUT_MS < deadline) {
         await sleep(
           BANTAY_CHAT_RETRY_MIN_MS +
@@ -426,10 +466,10 @@ async function requestProvider(
         );
         continue;
       }
-      return { text: null, attempts, blocked: false, retryable: true };
+      return { text: null, attempts, blocked: false, retryable: true, reservation: null };
     }
   }
-  return { text: null, attempts, blocked: false, retryable, retryStatus };
+  return { text: null, attempts, blocked: false, retryable, reservation: null };
 }
 
 /** Map an approved article id to the server-owned topic used for actions. */
@@ -539,7 +579,48 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     });
     return fallback(sessionId, validReason ?? 'chat_disabled', answerLanguage);
   }
-  const remaining = quotaData.quota_remaining;
+  let remaining = quotaData.quota_remaining;
+
+  // Quota is reserved only for provider attempts. Curated, guide, refusal and
+  // failed answers give the slot back atomically; only a delivered AI answer
+  // keeps all three counters consumed.
+  const reserveModelCall = async (): Promise<ReserveOutcome> => {
+    const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
+      p_user_id: userId,
+    });
+    if (
+      reservation.error ||
+      !isRecord(reservation.data) ||
+      reservation.data.allowed !== true ||
+      typeof reservation.data.reservation_id !== 'string'
+    ) {
+      const rawReason = isRecord(reservation.data) ? reservation.data.reason : undefined;
+      const reason: ReservationReason | undefined =
+        rawReason === 'daily_limit' ||
+        rawReason === 'rate_limited' ||
+        rawReason === 'global_limit'
+          ? rawReason
+          : undefined;
+      return { ok: false, reason };
+    }
+    if (typeof reservation.data.quota_remaining === 'number') {
+      remaining = reservation.data.quota_remaining;
+    }
+    return { ok: true, id: reservation.data.reservation_id, quota_remaining: remaining };
+  };
+  const refundModelCall = async (held: HeldReservation): Promise<void> => {
+    const refunded = await deps.service.rpc('bantay_chat_refund_model_call', {
+      p_user_id: userId,
+      p_reservation_id: held.id,
+    });
+    if (
+      !refunded.error &&
+      isRecord(refunded.data) &&
+      typeof refunded.data.quota_remaining === 'number'
+    ) {
+      remaining = refunded.data.quota_remaining;
+    }
+  };
 
   let contextVersion = deps.contextVersion ?? null;
   if (!contextVersion && deps.service.from) {
@@ -582,7 +663,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     saved: boolean,
     cards: readonly BantayChatCard[] = [],
     detail?: string | null,
-    topic?: BantayChatTopic
+    topic?: BantayChatTopic,
+    limitReason?: BantayChatLimitReason
   ): Promise<BantayChatResult> => {
     await log({
       function: 'bantay-chat',
@@ -605,10 +687,34 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       remaining,
       cards,
       detail,
-      undefined,
+      limitReason,
       answerLanguage,
       usedSteps,
       topic
+    );
+  };
+
+  const blockedFallback = async (
+    reason: ReservationReason | undefined,
+    cards: readonly BantayChatCard[] = []
+  ): Promise<BantayChatResult> => {
+    // A denied reservation consumed nothing. The global cap is a service
+    // protection, so the customer sees the plain fallback, not a quota copy.
+    const limitReason: BantayChatLimitReason | undefined =
+      reason === 'daily_limit' || reason === 'rate_limited' ? reason : undefined;
+    const reply = limitReason
+      ? limitReply(limitReason, answerLanguage)
+      : localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
+    return finish(
+      reply,
+      [],
+      'fallback',
+      0,
+      await save(reply, [], 'fallback'),
+      cards,
+      null,
+      undefined,
+      limitReason
     );
   };
 
@@ -696,30 +802,23 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     return finish(reply, [], source, 0, await save(reply, [], source), [], null, topic);
   }
 
-  // The server, never the model, decides on at most one read-only lookup. It
-  // runs only after JWT, body guards and the quota/global-reserve gate pass.
+  const cache = deps.cache ?? createChatArticleCache();
+  const article = findChatArticle(originalMessage, answerLanguage);
   const lookup = classifyChatLookup(redactedMessage);
   let card: BantayChatCard | null = null;
-  let preReserved = false;
+  let heldReservation: HeldReservation | null = null;
+  if (lookup && !article) {
+    // Keep the original fail-closed order for model-backed lookups: reserve
+    // before reading account data. Guide answers skip this entirely.
+    const outcome = await reserveModelCall();
+    if (!outcome.ok) return blockedFallback(outcome.reason);
+    heldReservation = { id: outcome.id, quota_remaining: outcome.quota_remaining };
+  }
   if (lookup) {
-    const reservation = await deps.service.rpc('bantay_chat_reserve_model_call', {
-      p_user_id: userId,
-    });
-    if (
-      reservation.error ||
-      !isRecord(reservation.data) ||
-      reservation.data.allowed !== true
-    ) {
-      const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
-      return finish(reply, [], 'fallback', 0, await save(reply, [], 'fallback'));
-    }
-    preReserved = true;
     card = await loadLookupCard(deps, lookup, userId, hideBalance, now());
     if (card) await emitStep(BANTAY_CHAT_LOOKUP_STEPS[lookup]);
   }
 
-  const cache = deps.cache ?? createChatArticleCache();
-  const article = findChatArticle(originalMessage, answerLanguage);
   if (article) {
     await emitStep('checking_guide');
     const articleCard = article.card === lookup ? card : null;
@@ -804,6 +903,9 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
 
   await emitStep('writing');
   if (!deps.apiKey) {
+    // A model-backed lookup may have reserved a slot before we reached the
+    // provider; with no key there is no delivered AI answer, so give it back.
+    if (heldReservation) await refundModelCall(heldReservation);
     const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
     return finish(
       reply,
@@ -817,23 +919,14 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
 
   const provider = await requestProvider(
     deps,
-    userId,
     payload,
     deps.apiKey,
     startedMs,
-    preReserved
+    reserveModelCall,
+    refundModelCall,
+    heldReservation
   );
-  if (provider.blocked) {
-    const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
-    return finish(
-      reply,
-      [],
-      'fallback',
-      provider.attempts,
-      await save(reply, [], 'fallback'),
-      card ? [card] : []
-    );
-  }
+  if (provider.blocked) return blockedFallback(provider.blockedReason);
 
   const parsed = provider.text ? parseChatModelOutput(provider.text) : null;
   if (provider.text && !parsed) deps.diagnostic?.('validator_parse');
@@ -851,6 +944,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     deps.diagnostic?.(`validator_${validated.reason}`);
   }
   if (!validated || !validated.valid) {
+    if (provider.reservation) await refundModelCall(provider.reservation);
     const reply = localized(BANTAY_CHAT_FALLBACK_ANSWERS, answerLanguage);
     return finish(
       reply,
@@ -868,6 +962,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     result.reply === BANTAY_CHAT_NO_ARTICLE_REPLY ||
     /^(i don't have a guide|wala akong guide|wala koy guide)/i.test(result.reply);
   if (noMatch) {
+    if (provider.reservation) await refundModelCall(provider.reservation);
     const reply = localized(BANTAY_CHAT_NO_MATCH_ANSWERS, answerLanguage);
     return finish(
       reply,
@@ -881,6 +976,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     );
   }
   if (result.refused) {
+    if (provider.reservation) await refundModelCall(provider.reservation);
     const reply =
       result.topic === 'out_of_scope'
         ? localized(BANTAY_CHAT_OUT_OF_SCOPE_ANSWERS, answerLanguage)

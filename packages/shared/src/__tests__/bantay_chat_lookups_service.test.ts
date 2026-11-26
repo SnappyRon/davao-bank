@@ -107,9 +107,15 @@ function makeDeps(options: Options) {
         };
       if (name === 'bantay_chat_reserve_model_call')
         return {
-          data: options.reserve ?? { allowed: true },
+          data: options.reserve ?? {
+            allowed: true,
+            quota_remaining: 28,
+            reservation_id: `lookup-${seen.length}`,
+          },
           error: null,
         };
+      if (name === 'bantay_chat_refund_model_call')
+        return { data: { refunded: true, quota_remaining: 29 }, error: null };
       if (name === 'bantay_chat_load_history') return { data: [], error: null };
       if (name === 'bantay_chat_save_messages')
         return { data: { ok: true }, error: null };

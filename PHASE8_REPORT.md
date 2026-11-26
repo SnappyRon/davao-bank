@@ -741,7 +741,7 @@ One earlier parallel `npx jest` run was interrupted by an unrelated Jest worker 
 - NOT VERIFIED — hosted deployment, real Gemini behaviour, RLS proof, live SSE progress, real cards and hosted message sources. No `.env` read, hosted query/write, push or PR.
 - NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type and the visual `Show more` state.
 - NOT VERIFIED — AI/Security/UI reviewer sign-off. The quality fix changes source and shared contracts; captain must redeploy the function after review so the server and app agree.
-- The quota-refund fix is a separate queued commit and was not started here; its WIP remains stashed during this merge.
+- The quota-refund fix was stashed for this merge and restored afterwards; the follow-up section below records it.
 
 ## Phase 8 · Fix — compact Bantay security timeline
 
@@ -769,3 +769,86 @@ npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allow
 - NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
 - NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
+
+## Phase 8 · Fix — chat quota counts only AI answers
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `32ebf63 Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`. Commit title: `Phase 8 · Fix — chat quota counts only AI answers`.
+
+### What changed
+
+- Added `supabase/migrations/20261130400000_phase8_chat_quota_refund.sql` (new migration; no applied migration was edited). It sets both the singleton config values and the column defaults to `per_user_daily_cap = 200`, `per_minute_cap = 10`, `daily_global_cap = 2000`.
+- Replaced `bantay_chat_check_quota(uuid)` with a kill-switch/read-only check. It no longer inserts a request row or increments daily/global counters. Disabled or missing config still fails closed.
+- Replaced `bantay_chat_reserve_model_call(uuid)` with one atomic check-and-reserve for the Asia/Manila daily cap, rolling-minute cap and global daily cap. It locks the config row, returns `reservation_id`, and consumes all three counters only when a provider attempt is actually allowed. Denied reservations consume nothing.
+- Added service-role-only `bantay_chat_refund_model_call(uuid, uuid)`. It is atomic, idempotent by reservation id and caller-scoped; it derives the day from the reservation timestamp, so a Manila midnight does not refund against the wrong day. Repeated and cross-user refunds return `refunded: false` without changing counters.
+- Expanded `bantay_chat_messages.source` to accept the quality fix's `curated` and `card` values. This constraint was required by the already committed `8886b32` and is explicitly included here so the stored answers do not fail.
+- `chatService.ts` now skips reservations entirely for fixed, guide, article and refusal answers. A model-backed caller-only lookup still reserves before reading account data. Every provider attempt is preceded by a reservation; failed HTTP/parse/timeout attempts are refunded before a permitted retry. A successful text response keeps the slot only until validation; validation failure, no-match, model refusal, missing API key and any other non-delivered-AI outcome refund it. The remaining quota in the response reflects the refund.
+- Updated the service, eval and lookups Jest mocks plus PGlite checks for the new RPC contract, non-consuming checks, all three caps, atomic refund, idempotency, ACLs and the expanded source constraint.
+
+The deployed Edge Function remains byte-identical: `git diff 32ebf63 -- supabase/functions` produced zero bytes (the merge itself was also verified against `8886b32`). No prompt file, money code, applied migration, hosted write, push, PR or `.env` read was made. The 8V stash remains untouched.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest --runInBand
+Test Suites: 89 passed, 89 total
+Tests:       902 passed, 902 total
+Snapshots:   0 total
+Time:        28.039 s
+Ran all test suites in 4 projects.
+EXIT=0
+
+> npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+EXIT=0
+```
+
+The 71 lint warnings are pre-existing (0 errors, none introduced by this fix). One parallel Jest run on the merged tree hit an unrelated `receipt_screen.test.tsx` timing failure; the clean serial run above passed with no test skipped or weakened.
+
+Local database behaviour (`npm run test:db`, EXIT=0):
+
+```text
+✓ 8N config defaults fail closed with 200/10/2000 caps
+✓ 8N quota check reports the full daily allowance without consuming it — {"reason":null,"allowed":true,"day_count":0,"minute_count":0,"quota_remaining":200}
+✓ 8N curated/fallback checks never consume daily, minute or global counters — {"requests":0,"daily":0,"global":0}
+✓ 8N model reservations enforce the rolling-minute cap atomically
+✓ 8N each allowed reservation consumes all three counters — {"requests":2,"daily":2,"global":2}
+✓ 8N refund returns the minute, daily and global slots — {"refunded":{"refunded":true,"model_calls":1,"quota_remaining":199},"counters":{"requests":1,"daily":1,"global":1}}
+✓ 8N a repeated refund is a no-op
+✓ 8N refund cannot undo another user reservation
+✓ 8N per-user daily cap is enforced in Asia/Manila days
+✓ 8N global provider cap reserves atomically before the call
+✓ 8N a rejected global reservation does not increment the counter
+✓ 8N refund frees a global slot for a later AI answer
+✓ 8N customers cannot call quota, reservation or refund RPCs — permission denied for function bantay_chat_check_quota permission denied for function bantay_chat_reserve_model_call permission denied for function bantay_chat_refund_model_call
+✓ 8N curated and card answer sources are storable — ["card","curated",null]
+
+640 passed, 0 failed
+```
+
+An earlier PGlite run failed one check because `SELECT INTO` nulled `coalesce()` when no usage row existed; the migration now uses scalar subqueries for those counters. On the merged tree, several PGlite runs hit pre-existing 9H assertions that require freshly generated card last4 values to differ from earlier ones; random collisions caused those failures. The clean run above passed all checks with no test weakened or skipped.
+
+### NOT VERIFIED — chat quota fix
+
+- NOT VERIFIED — hosted migration apply, live RPC behaviour and redeploy. The live `bantay-chat` function must be deployed with this shared service version before it can call `bantay_chat_refund_model_call`.
+- NOT VERIFIED — real Gemini calls, real provider failures, hosted counters, RLS proof, live SSE and live cards. All model calls in this work were mocked; no hosted query/write or `.env` read was made.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and security/AI/UI reviewer sign-off.
+- NOT VERIFIED — earlier fallback-fix redeploy/log proof remains owed by captain. No push and no PR were made.
