@@ -19,6 +19,7 @@ export {
   extractGeminiText,
   isSafeExplanation,
   isValidExplanationForFacts,
+  validateExplainCopy,
 } from '../../../packages/shared/src/bantay/gemini.ts';
 export {
   BANTAY_CHAT_ACTION_IDS,
