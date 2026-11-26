@@ -180,6 +180,11 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(await screen.findByRole('header', { name: CHAT_ABOUT_LABEL })).toBeTruthy();
     expect(screen.getByText(CHAT_INFO_COPY)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+    const guide = screen.getByRole('button', {
+      name: 'How Bantay protects you, A short guide to the checks Bantay uses.',
+    });
+    await fireEvent.press(guide);
+    expect(mockNavigate).toHaveBeenCalledWith('BantayProtect');
   });
 
   it('uses an accessible placeholder-only composer with a 44 pt Send and correct states', async () => {

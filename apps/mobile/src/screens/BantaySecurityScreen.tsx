@@ -902,6 +902,27 @@ export function BantaySecurityScreen() {
             </Text>
             <GroupedList>
               <Pressable
+                onPress={() => navigation.navigate('BantayProtect')}
+                feedbackType="highlight"
+                accessibilityRole="button"
+                accessibilityLabel="How Bantay protects you, A short guide to the checks Bantay uses."
+                testID="bantay-protect-entry"
+                style={groupedListStyles.row}
+              >
+                <View style={[groupedListStyles.disc, styles.headerDisc]}>
+                  <Info size={LIST_ICON_SIZE} color={colors.primary} />
+                </View>
+                <View style={styles.rowText}>
+                  <Text variant="bodyStrong" color={colors.ink}>
+                    How Bantay protects you
+                  </Text>
+                  <Text variant="caption" color={colors.textSecondary}>
+                    A short guide to the checks Bantay uses.
+                  </Text>
+                </View>
+                <ChevronRight size={LIST_ICON_SIZE} color={colors.textMuted} />
+              </Pressable>
+              <Pressable
                 onPress={() => navigation.navigate('TwoStepSetup')}
                 feedbackType="highlight"
                 accessibilityRole="button"

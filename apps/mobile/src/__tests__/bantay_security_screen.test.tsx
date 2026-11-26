@@ -158,6 +158,18 @@ describe('BantaySecurityScreen', () => {
     expect(mockGoBack).toHaveBeenCalled();
   });
 
+  it('links to the How Bantay protects you guide', async () => {
+    await render(<BantaySecurityScreen />);
+    await screen.findByText('₱50,000.00');
+
+    const entry = screen.getByRole('button', {
+      name: 'How Bantay protects you, A short guide to the checks Bantay uses.',
+    });
+    expect(entry).toBeTruthy();
+    await fireEvent.press(entry);
+    expect(mockNavigate).toHaveBeenCalledWith('BantayProtect');
+  });
+
   it('offers Ask Bantay in the hero and under the timeline', async () => {
     await render(<BantaySecurityScreen />);
     await screen.findByText('₱50,000.00');

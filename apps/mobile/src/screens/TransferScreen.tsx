@@ -3,6 +3,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
 import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 import { StepUpSetupLink } from '../components/StepUpSetupLink';
@@ -67,8 +68,9 @@ export function TransferScreen() {
   const toast = useToast();
   const onClose = () => navigation.goBack();
   const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
   const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
-    !freeze.loading && !freeze.protective
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
   );
   const route = useRoute<RouteProp<RootStackParamList, 'Transfer'>>();
   const {
@@ -530,12 +532,14 @@ export function TransferScreen() {
   const accountsReady =
     firstStepDecided && !accountsLoading && !accountError && accounts.length > 0;
 
-  if (freeze.protective) {
+  if (incident.active || freeze.protective) {
     return (
       <FeatureScreen title="Send money">
         <FrozenMoneyGate
           freeze={freeze}
+          bankIncidentActive={incident.active}
           onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
         />
       </FeatureScreen>
     );

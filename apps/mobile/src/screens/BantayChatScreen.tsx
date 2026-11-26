@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Info, MessageCircle, Send, Trash2 } from 'lucide-react-native';
+import { ChevronRight, Info, MessageCircle, Send, Trash2 } from 'lucide-react-native';
 import Reanimated, {
   Easing,
   useAnimatedStyle,
@@ -1242,6 +1242,25 @@ export function BantayChatScreen() {
         <Text variant="body" color={colors.ink} maxFontSizeMultiplier={TEXT_SCALE}>
           {CHAT_INFO_COPY}
         </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="How Bantay protects you, A short guide to the checks Bantay uses."
+          testID="chat-protect-entry"
+          onPress={() => {
+            setInfoVisible(false);
+            navigation.navigate('BantayProtect');
+          }}
+          style={styles.infoLink}
+        >
+          <Text
+            variant="bodyStrong"
+            color={colors.ink}
+            maxFontSizeMultiplier={TEXT_SCALE}
+          >
+            How Bantay protects you
+          </Text>
+          <ChevronRight size={18} color={colors.textMuted} />
+        </Pressable>
       </Sheet>
     </FeatureScreen>
   );
@@ -1304,6 +1323,16 @@ const styles = StyleSheet.create({
     minHeight: size.touch,
     alignSelf: 'flex-start',
     justifyContent: 'center',
+  },
+  infoLink: {
+    minHeight: size.touch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   userRow: {
     alignItems: 'flex-end',

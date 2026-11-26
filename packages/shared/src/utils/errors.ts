@@ -47,12 +47,14 @@ export function toUserMessage(
   if (contextArg) {
     context = contextArg;
   }
+  const errorCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
   const rawMsg =
     typeof error === 'string'
       ? error
-      : (error as any)?.message ||
-        (error as any)?.error_description ||
-        (error as any)?.details ||
+      : `${errorCode} ${(error as any)?.message || (error as any)?.error_description || (error as any)?.details || ''}`.trim() ||
         String(error || '');
 
   if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -70,6 +72,10 @@ export function toUserMessage(
     return 'Set up two-step verification in Profile before sending money.';
   if (lower.includes('step_up_required') || lower.includes('step_up_expired'))
     return 'Enter the 6-digit code from your authenticator app to continue.';
+  // Bank-wide pause guard. Fixed, app-owned copy; never a generated promise.
+  if (lower.includes('bank_paused')) {
+    return 'Davao Bank is checking an issue across the app. Outgoing money is paused for everyone. Your balance is unchanged. We will never ask you to move money.';
+  }
 
   if (lower.includes('insufficient funds')) {
     if (typeof availableBalance === 'number') {

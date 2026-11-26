@@ -552,3 +552,46 @@ The first full Jest pass after the fixture edit showed one timing-dependent grou
 - NOT VERIFIED — hosted confirm/lock RPCs and live Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — `Mark all as reviewed` with a partially failing batch: the existing per-event path is reused; no new atomic bulk RPC exists.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer`.
+
+## Phase 8 · Stage 8X — trust screen and incident mode UI
+
+Commit: `Phase 8 · Stage 8X — trust screen and incident mode UI` (this commit), on top of `cfda479` (`Phase 8 · Fix — security timeline attention and truncation`). `phase-8-integration` (`0115265`) was already an ancestor; no merge was needed.
+
+Source copy is the frozen `phase-8-bantay-chat-design` spec read with `git show ...:docs/specs/phase-8-bantay-trust-content.md`. The incident backend is **not landed in this repo**: this stage codes client-side against `get_bank_status()`, `admin_start_incident`, `admin_end_incident` and `BANK_PAUSED` using the contract from `../davao-bank-incident`, with mocks in tests. No hosted call or write was made.
+
+### What was implemented
+
+- `BantayProtectScreen` renders the exact intro, six sections and footer. Section bodies are ≤40 words, headings are plain, and the capstone/no-deposit-insurance footer is always visible without scrolling past the sections. No guarantees, thresholds, internal event kinds, ETAs or invented timing appear in the copy.
+- New `BantayProtect` route is registered in `App.tsx`; entry rows were added to the Bantay security center and the Bantay chat info sheet, both with `getByRole`-friendly labels.
+- `packages/shared/src/supabase/bankIncident.ts` adds typed read-only status and admin toggle wrappers with the RPC argument names from the backend contract; exported from the barrel. `toUserMessage()` now inspects an error `code` as well as its message and maps `BANK_PAUSED` to the exact frozen §2.1 notice.
+- `apps/mobile/src/utils/incidentCopy.ts` is the single app-owned source for §1 and §2 strings. It supports both spec notification types (`bantay_bank_incident_start` / `bantay_bank_incident_end`) and backend types (`bank_incident` / `bank_incident_resolved`). The mandatory anti-scam sentence appears once per incident message, with Filipino and Cebuano forms supplied.
+- One `BankIncidentProvider` reads status on mount, refreshes on focus and refreshes on caller-scoped notification INSERTs. A failing or unavailable RPC resolves to inactive, so an unverified incident notice is never shown.
+- Precedence is bank incident → personal protective freeze → ordinary lock → idle. Home shows a separate `bank-incident-banner` alert with the fixed title/body/`What this means` action and disables all six tiles; Kada shows the incident bubble with `Dismiss` and `Ask Bantay` only; Inbox shows new start/end rows that route to `BantayChat` and never overwrite `bantay_protective_lock` history.
+- Transfer, Pay bills, Cash out, Scheduled payments, Payment requests, QR hub and Add money all render the bank-incident money gate before any account read or money RPC. The gate has `testID="bank-incident-money-gate"`, `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, no primary action and `Read the notice` → `BantayChat`. Add money now also has the personal-freeze gate it previously lacked.
+- 44 pt touch targets, VoiceOver labels, `accessibilityState={{ expanded }}` where already used and `maxFontSizeMultiplier={1.4}` are preserved.
+
+### Real command output
+
+Final local checks, run from the worktree root:
+
+```text
+npm run typecheck -> exit 0
+npm run lint      -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 89 passed, 89 total
+                        Tests:       840 passed, 840 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 204 files (18 justified allowlist match(es)).
+```
+
+A non-serial `npx jest` pass before the final rerun hit worker-contention timeouts (13 failures in 8 unrelated suites, including `fx_rates_screen`, `profile_confirmation`, `bantay_security_screen` and `bantay_chat_screen`). The same suites pass in the serial full run above and target suites also pass in isolation; no test guard was weakened.
+
+New/updated RNTL coverage: six-section content and forbidden-phrase audit, fixed money-gate copy with no unlock action, one anti-scam sentence per incident message, `BANK_PAUSED` mapping, incident Inbox titles, no account/money RPC while the incident is active, focus refresh, Realtime notice refresh, and both new guide entry links.
+
+### NOT VERIFIED — Stage 8X
+
+- NOT VERIFIED — live incident mode: `get_bank_status()`, `admin_start_incident`, `admin_end_incident` and `BANK_PAUSED` are mocked until be-opencode lands the backend. No hosted call or write was made.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering; no simulator or device run was made.
+- NOT VERIFIED — §2.7 admin confirm dialogs and §3 eight curated KB answers: not in this build brief and not implemented.
+- NOT VERIFIED — Filipino and Cebuano incident strings by a native speaker; owner/captain review requested before release.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to UI/UX + Security reviewers.

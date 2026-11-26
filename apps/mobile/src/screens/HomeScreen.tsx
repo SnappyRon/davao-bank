@@ -49,6 +49,13 @@ import {
   fetchSecuritySettings,
 } from '../hooks/usePhase8Contracts';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
+import {
+  BANK_INCIDENT_BANNER_TEST_ID,
+  BANK_INCIDENT_HOME_BANNER,
+  BANK_INCIDENT_NOTICE,
+  BANK_INCIDENT_TILE_LABEL,
+} from '../utils/incidentCopy';
 import {
   PROTECTIVE_FREEZE_BODY,
   PROTECTIVE_FREEZE_CONFIRM_LABEL,
@@ -123,20 +130,28 @@ export function HomeScreen({
   const [hasHighAlert, setHasHighAlert] = useState(false);
   const protectiveFreeze = useProtectiveFreeze();
   const isFrozen = protectiveFreeze.protective;
+  const bankIncident = useBankIncident();
+  const bankIncidentActive = bankIncident.active;
 
-  // Announce the freeze once when it appears; Realtime may set it while Home
-  // is already open. The banner itself is a polite live region as well.
+  // Announce the active state once when it appears; Realtime may set it while
+  // Home is already open. The banner itself is a polite live region as well.
   useEffect(() => {
-    if (!isFrozen || typeof AccessibilityInfo.announceForAccessibility !== 'function') {
-      return;
+    if (typeof AccessibilityInfo.announceForAccessibility !== 'function') return;
+    if (bankIncidentActive) {
+      AccessibilityInfo.announceForAccessibility(BANK_INCIDENT_NOTICE.en);
+    } else if (isFrozen) {
+      AccessibilityInfo.announceForAccessibility(PROTECTIVE_FREEZE_BODY);
     }
-    AccessibilityInfo.announceForAccessibility(PROTECTIVE_FREEZE_BODY);
-  }, [isFrozen]);
+  }, [bankIncidentActive, isFrozen]);
 
   const handleActionTilePress = (screen: keyof RootStackParamList) => {
-    if (isLocked || isFrozen) {
+    if (isLocked || isFrozen || bankIncidentActive) {
       toast.show(
-        isFrozen ? PROTECTIVE_FREEZE_HOME_TITLE : 'Account locked — Unlock in Bantay',
+        bankIncidentActive
+          ? BANK_INCIDENT_HOME_BANNER.title.en
+          : isFrozen
+            ? PROTECTIVE_FREEZE_HOME_TITLE
+            : 'Account locked — Unlock in Bantay',
         'error'
       );
       return;
@@ -448,8 +463,38 @@ export function HomeScreen({
           <ChevronRight size={TILE_ICON_SIZE} color={colors.textMuted} />
         </Pressable>
 
-        {/* A protective freeze replaces the calm row with one unmistakable banner. */}
-        {isFrozen ? (
+        {/* A bank-wide pause outranks the personal freeze and the calm row. */}
+        {bankIncidentActive ? (
+          <View
+            style={styles.freezeBanner}
+            accessible
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={`${BANK_INCIDENT_HOME_BANNER.title.en}. ${BANK_INCIDENT_HOME_BANNER.body.en}`}
+            testID={BANK_INCIDENT_BANNER_TEST_ID}
+          >
+            <View style={styles.freezeHeader}>
+              <ShieldAlert size={TILE_ICON_SIZE} color={colors.redText} />
+              <Text
+                variant="bodyStrong"
+                color={colors.redText}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={1.4}
+              >
+                {BANK_INCIDENT_HOME_BANNER.title.en}
+              </Text>
+            </View>
+            <Text variant="caption" color={colors.ink} maxFontSizeMultiplier={1.4}>
+              {BANK_INCIDENT_HOME_BANNER.body.en}
+            </Text>
+            <Button
+              title={BANK_INCIDENT_HOME_BANNER.action.en}
+              accessibilityLabel={BANK_INCIDENT_HOME_BANNER.action.en}
+              maxFontSizeMultiplier={1.4}
+              onPress={() => navigation.navigate('BantayChat')}
+            />
+          </View>
+        ) : isFrozen ? (
           <View
             style={styles.freezeBanner}
             accessible
@@ -535,46 +580,82 @@ export function HomeScreen({
         {/* Actions: 3×2 grid */}
         <ActionTileGrid columns={3}>
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'Transfer'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'Transfer'
+            }
             color="blue"
             icon={<Send size={TILE_ICON_SIZE} color={actionTileIconColor('blue')} />}
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('Transfer')}
           />
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'Pay bills'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'Pay bills'
+            }
             color="orange"
             icon={<Zap size={TILE_ICON_SIZE} color={actionTileIconColor('orange')} />}
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('PayBills')}
           />
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'QR'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'QR'
+            }
             color="primary"
             icon={<QrCode size={TILE_ICON_SIZE} color={actionTileIconColor('primary')} />}
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('QRHub')}
           />
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'Add money'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'Add money'
+            }
             color="green"
             icon={
               <PlusCircle size={TILE_ICON_SIZE} color={actionTileIconColor('green')} />
             }
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('AddMoney')}
           />
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'Cash out'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'Cash out'
+            }
             color="red"
             icon={
               <MinusCircle size={TILE_ICON_SIZE} color={actionTileIconColor('red')} />
             }
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('CashOut')}
           />
           <ActionTile
-            label={isFrozen ? PROTECTIVE_FREEZE_TILE_LABEL : 'Schedule'}
+            label={
+              bankIncidentActive
+                ? BANK_INCIDENT_TILE_LABEL
+                : isFrozen
+                  ? PROTECTIVE_FREEZE_TILE_LABEL
+                  : 'Schedule'
+            }
             color="yellow"
             icon={
               <CalendarClock
@@ -582,7 +663,7 @@ export function HomeScreen({
                 color={actionTileIconColor('yellow')}
               />
             }
-            disabled={isFrozen}
+            disabled={isFrozen || bankIncidentActive}
             onPress={() => handleActionTilePress('ScheduledPayments')}
           />
         </ActionTileGrid>
@@ -673,8 +754,9 @@ export function HomeScreen({
 
       {/* Home-only: no Kada on money flows, Bantay screen or other tabs. */}
       <FloatingKada
-        locked={isLocked || isFrozen}
-        protective={isFrozen}
+        locked={isLocked || isFrozen || bankIncidentActive}
+        protective={!bankIncidentActive && isFrozen}
+        bankIncident={bankIncidentActive}
         onOpenBantay={() => navigation.navigate('BantaySecurity')}
         onOpenChat={() => navigation.navigate('BantayChat')}
       />
