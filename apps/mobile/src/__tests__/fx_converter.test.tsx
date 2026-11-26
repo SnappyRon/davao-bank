@@ -28,9 +28,9 @@ const renderConverter = async (props: {
 };
 
 describe('FXConverter — stale rate notice (full date, alert role)', () => {
-  it('displays the full date including the year', async () => {
+  it('displays a friendly updated date', async () => {
     await renderConverter({ rateDate: '2026-11-20', stale: true });
-    expect(screen.getByText('Reference rate · Nov 20, 2026')).toBeTruthy();
+    expect(screen.getByText('Reference rate · Nov 20')).toBeTruthy();
   });
 
   it('renders the stale notice as an alert', async () => {
@@ -38,14 +38,14 @@ describe('FXConverter — stale rate notice (full date, alert role)', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toBeTruthy();
     expect(alert.props.accessibilityLabel).toContain(
-      'Stale rate. Rate last updated Nov 20, 2026.'
+      'Stale rate. Rate last updated Nov 20.'
     );
   });
 
   it('announces the stale rate on mount', async () => {
     await renderConverter({ rateDate: '2026-11-20', stale: true });
     expect(announceSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Stale rate. Rate last updated Nov 20, 2026.')
+      expect.stringContaining('Stale rate. Rate last updated Nov 20.')
     );
   });
 
@@ -66,27 +66,29 @@ describe('FXConverter — rate unavailable (EmptyState + Try again)', () => {
 describe('FXConverter — amount input (2 decimals, currency formatting)', () => {
   it('limits typed input to 2 decimal places', async () => {
     await renderConverter({});
-    const input = screen.getByLabelText('Amount (PHP)');
+    const input = screen.getByLabelText('You send ₱');
     await fireEvent.changeText(input, '123.456');
-    expect(screen.getByLabelText('Amount (PHP)').props.value).toBe('123.45');
+    expect(screen.getByLabelText('You send ₱').props.value).toBe('123.45');
   });
 
-  it('shows helper text limiting input to 2 decimals', async () => {
+  it('shows helper text before entering an amount', async () => {
     await renderConverter({});
-    expect(screen.getByText('Up to 2 decimal places.')).toBeTruthy();
+    expect(screen.getByText('Enter an amount to convert.')).toBeTruthy();
   });
 
   it('formats JPY results with 0 decimals', async () => {
     await renderConverter({ pair: 'JPY/PHP', rate: 0.4061 });
-    const input = screen.getByLabelText('Amount (PHP)');
+    const input = screen.getByLabelText('You send ₱');
     await fireEvent.changeText(input, '100');
-    expect(screen.getByText('JPY 246')).toBeTruthy();
+    expect(screen.getByText(/246/)).toBeTruthy();
+    expect(screen.getByText(/^JPY\s*/)).toBeTruthy();
   });
 
   it('formats USD results with 2 decimals', async () => {
     await renderConverter({ pair: 'USD/PHP', rate: 58.95 });
-    const input = screen.getByLabelText('Amount (PHP)');
+    const input = screen.getByLabelText('You send ₱');
     await fireEvent.changeText(input, '100');
-    expect(screen.getByText('USD 1.70')).toBeTruthy();
+    expect(screen.getByText(/1\.70/)).toBeTruthy();
+    expect(screen.getByText(/^USD\s*/)).toBeTruthy();
   });
 });

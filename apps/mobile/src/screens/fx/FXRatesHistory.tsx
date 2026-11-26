@@ -3,16 +3,40 @@ import { View, StyleSheet } from 'react-native';
 import { colors, radius, spacing, formatFXRate, type FXRate } from '@davao-bank/shared';
 import { Text } from '../../components/Text';
 
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatFriendlyRateDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, , month, day] = match;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${Number(day)}`;
+}
+
 interface FXRatesHistoryProps {
   rates: FXRate[];
   baseCurrency: string;
 }
 
 export function FXRatesHistory({ rates, baseCurrency }: FXRatesHistoryProps) {
+  const rows = rates.slice(-5).reverse();
+
   return (
     <View style={styles.historySection}>
       <Text variant="bodyStrong" color={colors.ink} style={{ marginBottom: spacing.sm }}>
-        Recent Reference Rates
+        Recent rates
       </Text>
 
       <View style={styles.historyCard}>
@@ -29,26 +53,28 @@ export function FXRatesHistory({ rates, baseCurrency }: FXRatesHistoryProps) {
           </Text>
         </View>
 
-        {rates
-          .slice(-7)
-          .reverse()
-          .map((r, index) => (
-            <View
-              key={r.rate_date}
-              style={[styles.historyRow, index > 0 && styles.historyBorder]}
+        {rows.map((r, index) => (
+          <View
+            key={r.rate_date}
+            style={[styles.historyRow, index > 0 && styles.historyBorder]}
+          >
+            <Text variant="body" color={colors.ink} style={{ flex: 1 }}>
+              {formatFriendlyRateDate(r.rate_date)}
+            </Text>
+            <Text
+              variant="bodyStrong"
+              color={colors.ink}
+              style={{ width: 100, textAlign: 'right' }}
             >
-              <Text variant="body" color={colors.ink} style={{ flex: 1 }}>
-                {r.rate_date}
-              </Text>
-              <Text
-                variant="bodyStrong"
-                color={colors.ink}
-                style={{ width: 100, textAlign: 'right' }}
-              >
-                ₱{formatFXRate(Number(r.rate), baseCurrency)}
-              </Text>
-            </View>
-          ))}
+              ₱{formatFXRate(Number(r.rate), baseCurrency)}
+            </Text>
+          </View>
+        ))}
+        {rates.length > 5 ? (
+          <Text variant="caption" color={colors.textMuted} style={styles.moreText}>
+            Showing latest 5 rates.
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -80,5 +106,8 @@ const styles = StyleSheet.create({
   historyBorder: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
+  },
+  moreText: {
+    marginTop: spacing.sm,
   },
 });

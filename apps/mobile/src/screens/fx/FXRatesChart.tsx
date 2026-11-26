@@ -24,6 +24,28 @@ export const CHART_WIDTH = SCREEN_WIDTH - spacing['2xl'] * 2;
 export const CHART_HEIGHT = 180;
 export const CHART_PADDING = { top: 20, right: 15, bottom: 25, left: 15 };
 
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatFriendlyChartDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, , month, day] = match;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${Number(day)}`;
+}
+
 export interface ChartPoint {
   x: number;
   y: number;
@@ -174,7 +196,7 @@ export function FXRatesChart({
               fontWeight="600"
               fill={colors.textSecondary}
             >
-              ₱{formatFXRate(chartData.maxVal, baseCurrency)}
+              {'₱' + formatFXRate(chartData.maxVal, baseCurrency)}
             </SvgText>
             <SvgText
               x={CHART_WIDTH - CHART_PADDING.right}
@@ -185,7 +207,7 @@ export function FXRatesChart({
               fontWeight="600"
               fill={colors.textMuted}
             >
-              ₱{formatFXRate(chartData.minVal, baseCurrency)}
+              {'₱' + formatFXRate(chartData.minVal, baseCurrency)}
             </SvgText>
 
             {/* X-Axis Date Range Labels */}
@@ -198,7 +220,18 @@ export function FXRatesChart({
               fontWeight="500"
               fill={colors.textMuted}
             >
-              {chartData.firstDate}
+              {formatFriendlyChartDate(chartData.firstDate)}
+            </SvgText>
+            <SvgText
+              x={CHART_WIDTH - CHART_PADDING.right}
+              y={CHART_HEIGHT - 6}
+              textAnchor="end"
+              fontSize="11"
+              fontFamily={typography.fonts.medium}
+              fontWeight="500"
+              fill={colors.textMuted}
+            >
+              {formatFriendlyChartDate(chartData.lastDate)}
             </SvgText>
           </Svg>
         </View>
