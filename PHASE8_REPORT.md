@@ -426,6 +426,46 @@ npx jest           -> Test Suites: 85 passed, 85 total
 npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
 ```
 
+## Phase 8 · Fix — Bantay chat footer overlaps latest message
+
+Commit: `Phase 8 · Fix — Bantay chat footer overlaps latest message` (this commit).
+
+After `git merge phase-8-integration` fast-forwarded `2fe90d1` → `f08f942`, the owner's screenshot showed the newest assistant answer and its action hidden behind the sticky footer. `FeatureScreen` now exposes host scroll/test hooks and measures the sticky footer with `onLayout`; the chat body reserves `measured footer height + safe-area inset`, so a four-line composer or a growing footer cannot cover the newest answer. The existing `KeyboardAvoidingView` plus keyboard show/hide listeners keep the bottom in view across keyboard transitions. Replies, step changes and footer-layout changes auto-scroll only when the customer is already at the bottom; otherwise a small `New message ↓` pill is shown and dismisses on tap. The single disclaimer moved out of the footer to the first item of the conversation; suggestion chips no longer reappear after chat starts, keeping the footer to the input row plus conditional offline/limit/pill feedback. Assistant actions now live inside the assistant bubble so `See activity` is aligned with its answer instead of floating.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 85 passed, 85 total
+                      Tests:       783 passed, 783 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Fix — Bantay chat polish review findings
+
+Commit: `Phase 8 · Fix — Bantay chat polish review findings` (this commit).
+
+Applied all five `ux-reviewer` REJECT findings:
+
+1. **Minute limit** — the footer now shows a live seconds countdown and the Send button re-enables automatically at the end of the 60-second window with one polite `You can send again.` announcement. A fake-timer RNTL test advances the clock to 30 s and to the full window, checks the countdown, the re-enabled Send and a successful follow-up message.
+2. **Legitimate questions are not blocked** — per the owner's decision, no client guard is added. The `What's my daily limit?` welcome chip is restored, cards render only when the server supplies them, and the shared `daily-limit` guide now explains how limits work without claiming chat can show the exact limit or change it. Articles are matched before the server-side pre-refusal, so approved questions are still answered.
+3. **One timestamp per exchange** — time is computed once from the exchange's user message and rendered on the assistant answer (or on a failed/unanswered user cell), never twice on a normal exchange.
+4. **Lead ≤25 words** — the visible lead is the first sentence capped at 25 words; the remaining sentences move behind `Show more` instead of a second always-visible paragraph.
+5. **One About control** — the header About button is hidden while the welcome card is visible, so the welcome state has exactly one `About this chat` control.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 85 passed, 85 total
+                        Tests:       787 passed, 787 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+The first parallel `npx jest` run hit 5 s timeouts in the unrelated `fx_rates_screen.test.tsx` and `profile_confirmation.test.tsx` suites under worker contention (`2 failed, 83 passed, 85 total`). Both suites pass in isolation (`Test Suites: 2 passed, 2 total` / `Tests: 3 passed, 3 total`) and the serial full run above is clean.
+
 ## NOT VERIFIED — chat follow-ups
 
 - NOT VERIFIED — live `bantay-chat` streaming, SSE step timing, server-built account cards and the optional `detail` field: no hosted call or write was made; tests mock the app client/transport. The rollout guard is active until backend 8R ships.
