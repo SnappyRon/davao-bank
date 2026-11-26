@@ -4,16 +4,23 @@
 
 ## Now
 
-- **Active phase:** Phase 9 · Stage 9L — card per account with secure reveal, in `/Users/ronalbert/Personal Projects/davao-bank-cards-ui` on `phase-9-cards-ui`. `git merge phase-8-integration` is being committed now on top of `4209298`; the live backend migration `20261130300000_phase9_cards_per_account.sql` was kept byte-identical and no new migration was added for this UI stage.
-- **Assigned to:** Backup Development Agent (OpenCode); merge conflicts resolved and all requested local checks are being rerun before the wording follow-up.
-- **Exact next step:** commit this merge, then replace the remaining card-facing simulation wording in `CardStatementScreen.tsx`, run all checks again, commit `Phase 9 · Fix — remove remaining card simulation wording`, and hand both commits to captain/`ux-reviewer`.
-- **Last commit:** `Phase 9 · Merge — phase-8-integration into phase-9-cards-ui` (this merge commit; hash reported to captain). Prior Stage 9L commit: `4209298`.
-- **Blockers:** none locally. Hosted cards already live per owner, but the live UI/RPCs were not exercised here; device, VoiceOver, Maestro, Playwright and reviewer sign-off NOT VERIFIED (captain/owner). The live `get_my_card_transactions` has no card-id argument, so activity is separated by server-built credit/debit `type` but cannot distinguish two debit cards; no backend change was made. No push, no PR, no hosted writes, no `.env` read, no new dependencies, no changes to `_transfer_core`, ledger, idempotency keys or scheduled-payment runner.
+- **Active phase:** Phase 9 · card UI close-out on `phase-9-cards-ui` in `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`. `Phase 9 · Merge — phase-8-integration into phase-9-cards-ui` is committed as `b3ae019` with all exports from both sides kept; the wording follow-up is committed as `Phase 9 · Fix — remove remaining card simulation wording` (this commit; hash reported to captain). No migration was added or edited.
+- **Assigned to:** Backup Development Agent (OpenCode); merge and wording fix complete, routed to `ux-reviewer` after captain verification.
+- **Exact next step:** captain verifies both commits and the `ux-reviewer` report, then owner/captain run device/VoiceOver, Maestro, Playwright, hosted card-RPC checks and any Security/Code Quality review.
+- **Last commit:** `Phase 9 · Fix — remove remaining card simulation wording` (this commit; hash reported to captain). Merge: `b3ae019`; prior Stage 9L: `4209298`.
+- **Blockers:** none locally. `BILLER_NAME` is display-only; the payment RPC still receives `creditCard.biller_id`, so no database biller-name change was needed. Hosted card RPC behaviour and device/VoiceOver, Maestro, Playwright and reviewer sign-off remain NOT VERIFIED (captain/owner). The live `get_my_card_transactions` has no card-id argument, so activity is separated by server-built credit/debit `type` but cannot distinguish two debit cards; no backend change was made. No push, no PR, no hosted writes, no `.env` read, no new dependencies, no changes to `_transfer_core`, ledger, idempotency keys or scheduled-payment runner.
 
 ### Merge note (2026-11-26, phase-8-integration into phase-9-cards-ui)
 
 - `apps/mobile/src/components/index.ts` conflicted; both sides were kept: `export * from './DigitalCardFace';` and `export * from './SecurityTimelineRow';`.
 - `docs/agents/STATUS.md` conflicted in `Now`; the current Phase 9L `Now` was retained and every incoming Phase 8 handoff section below was preserved. No reviewer-owned file was edited.
+
+### Fix note (2026-11-26, Phase 9 · Fix — remove remaining card simulation wording)
+
+- `CardStatementScreen` now displays `Davao Bank Card`, `Your card statement is paid.`, `Pay the minimum or the full amount due.` and `This statement is already paid.` The value named `BILLER_NAME` is display-only; `payCardBill` still receives `creditCard.biller_id`, so no database biller-name change or friendly-label deviation was needed.
+- `CardsScreen` strips any trailing parenthesized qualifier from server activity labels instead of carrying legacy qualifier words in its own source. Card test fixtures, the biometric authorization expectation and the action-row test now use the same real copy; no card-related `simulat|prototype|demo` match remains in `apps/mobile/src`.
+- Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 87 passed, 87 total` / `Tests: 811 passed, 811 total`; `npm run check:copy` `PASS Copy audit clean across 200 files (18 justified allowlist match(es)).` Merge checks also included `npm run test:db` `630 passed, 0 failed`.
+- Routed to `ux-reviewer`; device, VoiceOver, Maestro, Playwright, hosted RPCs and other reviewer sign-offs remain NOT VERIFIED here.
 
 ### Handoff note (2026-11-26, Backup Development Agent — Stage 9L cards UI)
 

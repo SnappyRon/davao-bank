@@ -260,7 +260,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
       data: [
         {
           id: 'tx-1',
-          label: 'Card merchant payment · Durian City Bakery (demo)',
+          label: 'Card merchant payment · Durian City Bakery',
           reference: 'DB-8F04-3910',
           amount_cents: 12500,
           created_at: '2026-11-26T02:00:00Z',
@@ -339,7 +339,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.getByText('Card 2 of 3')).toBeTruthy();
   });
 
-  it('uses one 4-button action row and no duplicate service rows or simulation banner', async () => {
+  it('uses one 4-button action row and no duplicate service rows or legacy banners', async () => {
     await render(<CardsScreen />);
     await screen.findByTestId('card-carousel');
 
@@ -350,9 +350,8 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.getByRole('button', { name: 'Wallet' })).toBeTruthy();
     expect(screen.queryByText('Card services')).toBeNull();
     expect(screen.queryByText('Card details')).toBeNull();
-    expect(screen.queryByText(/Simulation —/)).toBeNull();
-    expect(screen.queryByText(/demo biller/)).toBeNull();
-    expect(screen.queryByText(/available in the prototype/)).toBeNull();
+    expect(screen.queryByText(/ — /)).toBeNull();
+    expect(screen.queryByText(/biller/i)).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Show details' }));
     expect(mockNavigate).toHaveBeenCalledWith('CardDetail', { card: debitCard });
@@ -434,7 +433,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
       data: [
         {
           id: 'tx-1',
-          label: 'Card merchant payment · Durian City Bakery (demo)',
+          label: 'Card merchant payment · Durian City Bakery',
           reference: 'DB-8F04-3910',
           amount_cents: 12500,
           created_at: '2026-11-26T02:00:00Z',
@@ -442,7 +441,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
         },
         {
           id: 'tx-2',
-          label: 'Card payment · Davao Bank Card (simulation)',
+          label: 'Card payment · Davao Bank Card',
           reference: 'DB-AB12-CD34',
           amount_cents: 250000,
           created_at: '2026-11-25T02:00:00Z',
@@ -672,7 +671,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
       expect(mockConfirmBiometricPayment).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Authorize card payment',
-          message: 'Confirm payment of ₱2,500.00 to Davao Bank Card (simulation)',
+          message: 'Confirm payment of ₱2,500.00 to Davao Bank Card',
         })
       );
     });

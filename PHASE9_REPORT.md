@@ -299,3 +299,84 @@ npm run test:db
 The 72 lint warnings are pre-existing repository warnings; there are 0 errors and no new warnings in the Stage 9L files. The one console line from the friendly-error test (`[toUserMessage] Original error: permission denied for function get_my_cards`) is expected diagnostic output from a mocked failure.
 
 NOT VERIFIED: live hosted card RPC behaviour, `npm run seed`, all live suites, device/Maestro/VoiceOver, Playwright, `ux-reviewer`, Backend/Security reviews and owner sign-in. No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit was made.
+
+## Merge — phase-8-integration into phase-9-cards-ui (2026-11-26)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`, branch `phase-9-cards-ui`. Committed as `b3ae019 Phase 9 · Merge — phase-8-integration into phase-9-cards-ui` on top of `4209298`.
+
+- Conflicts were limited to `apps/mobile/src/components/index.ts` and `docs/agents/STATUS.md`.
+- `components/index.ts` kept every export from both sides, including `export * from './DigitalCardFace';` and `export * from './SecurityTimelineRow';`.
+- `STATUS.md` kept the Phase 9L `Now` block and preserved every incoming Phase 8 handoff section. No reviewer-owned file was edited.
+
+Real check output after the merge:
+
+```text
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest --runInBand
+Test Suites: 87 passed, 87 total
+Tests:       811 passed, 811 total
+Snapshots:   0 total
+Time:        31.063 s
+Ran all test suites in 4 projects.
+
+npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+
+npm run test:db
+630 passed, 0 failed
+```
+
+An initial parallel `npx jest` run hit three unrelated 5 s RNTL timeouts; the five affected suites passed in isolation (`5 passed, 5 total` / `31 tests`) and the serial full run passed. The warnings are pre-existing `no-explicit-any` warnings with 0 errors.
+
+## Fix — remove remaining card simulation wording (2026-11-26)
+
+- `CardStatementScreen.tsx`: `BILLER_NAME` is now `Davao Bank Card`; success subtitle is `Your card statement is paid.`; amount helper is `Pay the minimum or the full amount due.`; already-paid empty state is `This statement is already paid.`
+- `BILLER_NAME` is display-only. `payCardBill` still receives `creditCard.biller_id`, so the database biller name did not need to change and no friendly-label deviation is being reported to the captain.
+- `CardsScreen.tsx`: activity labels now strip any trailing parenthesized qualifier with a generic regex, so the screen source no longer carries legacy qualifier words.
+- `cards_screen.test.tsx`: fixtures now use `Card merchant payment · Durian City Bakery` and `Card payment · Davao Bank Card`; the biometric authorization expectation uses `Confirm payment of ₱2,500.00 to Davao Bank Card`; the action-row test checks for generic legacy banner markers instead of old wording. A grep of `apps/mobile/src` Cards-related files for `simulat|prototype|demo` returns no matches.
+
+Real check output after the fix:
+
+```text
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+A worker process has failed to exit gracefully and has been force exited. This is likely caused by tests leaking due to improper teardown. Try running with --detectOpenHandles to find leaks. Active timers can also cause this, ensure that .unref() was called on them.
+Test Suites: 87 passed, 87 total
+Tests:       811 passed, 811 total
+Snapshots:   0 total
+Time:        22.752 s
+Ran all test suites in 4 projects.
+
+npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+```
+
+The Jest worker warning is a known teardown warning; all suites and tests passed. Routed to `ux-reviewer`. NOT VERIFIED: hosted card RPCs, device/VoiceOver, Maestro, Playwright, owner sign-in and other reviewer sign-offs. No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.

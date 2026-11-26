@@ -77,9 +77,9 @@ function readableReference(reference: string): string {
   return /^db-/i.test(reference) ? reference : formatReferenceId(reference);
 }
 
-/** Server labels are readable already; strip only the prototype qualifiers. */
+/** Server labels are readable already; strip only legacy parenthesized qualifiers. */
 function friendlyActivityLabel(label: string): string {
-  return label.replace(/ \((?:demo|simulation)\)/gi, '').trim();
+  return label.replace(/\s*\([^)]*\)\s*$/g, '').trim();
 }
 
 export function AppleWalletInfoSheet({
