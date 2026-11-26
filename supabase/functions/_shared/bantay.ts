@@ -19,7 +19,6 @@ export {
   extractGeminiText,
   isSafeExplanation,
   isValidExplanationForFacts,
-  validateExplainCopy,
 } from '../../../packages/shared/src/bantay/gemini.ts';
 export {
   BANTAY_CHAT_ACTION_IDS,
@@ -32,10 +31,16 @@ export {
 } from '../../../packages/shared/src/bantay/chatContext.ts';
 export {
   BANTAY_CHAT_ARTICLES,
+  chatArticleDetail,
   chatArticleText,
   createChatArticleCache,
   findChatArticle,
 } from '../../../packages/shared/src/bantay/chatHelp.ts';
+export {
+  BANTAY_CHAT_LOOKUPS,
+  BANTAY_CHAT_LOOKUP_STEPS,
+  classifyChatLookup,
+} from '../../../packages/shared/src/bantay/chatLookups.ts';
 export {
   checkChatMessage,
   checkChatSessionId,

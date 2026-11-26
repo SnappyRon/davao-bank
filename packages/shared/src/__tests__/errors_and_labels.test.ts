@@ -1,4 +1,4 @@
-import { toUserMessage } from '../utils/errors';
+import { BANK_PAUSED_MESSAGE, toUserMessage } from '../utils/errors';
 import { typeLabel } from '../utils/transactions';
 
 describe('toUserMessage error sanitizer', () => {
@@ -57,6 +57,11 @@ describe('toUserMessage error sanitizer', () => {
     expect(toUserMessage('Confirmation required')).toBe(
       'Confirm this payment in Bantay to continue. Nothing has been sent.'
     );
+  });
+
+  it('maps the bank-wide pause guard to calm customer copy', () => {
+    expect(toUserMessage('BANK_PAUSED')).toBe(BANK_PAUSED_MESSAGE);
+    expect(toUserMessage('db error: BANK_PAUSED constraint')).toBe(BANK_PAUSED_MESSAGE);
   });
 
   it('omits money-sending copy when context is "load"', () => {

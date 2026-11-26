@@ -464,3 +464,53 @@ npm run test:db
 ```
 
 The 71 lint warnings are pre-existing repository warnings with 0 errors. NOT VERIFIED: the 15-account layout on a device, VoiceOver/Dynamic Type, Maestro, Playwright, hosted card RPCs and reviewer sign-off (captain/owner). No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.
+
+## Fix — Home all-accounts line alignment (2026-11-26)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-home-fix`, branch `phase-9-home-balance-fix` from `phase-8-integration` tip `9efeac6`. Took over with a clean tree, ran `npm ci`, and symlinked `apps/mobile/.env` by path without reading it. No migration, hosted write, push, PR, dependency addition or money-engine change.
+
+Owner screenshot: on Home, `All accounts ₱10,163,489.33` showed the amount higher than its label. `HomeBalanceCard` already used one parent `Text`, but `AmountText` returned an animated `View` wrapper, so the nested text did not join the parent text run's baseline.
+
+**Fix**
+
+- `AmountText` gained an opt-in `inline?: boolean`. In that mode it returns the same styled `Text` directly instead of `Animated.View`; the parent `Text` owns accessibility. Every existing use keeps the animated wrapper, haptics/fade and `Amount hidden` label.
+- `HomeBalanceCard` renders `All accounts ` and `AmountText inline` inside one `Text` (`testID="all-accounts-line"`), both at the `label` token, both capped at `maxFontSizeMultiplier={1.4}`, amount at `numberOfLines={1}` with tabular numerals. The parent has no line cap, so a long total wraps below the label while the amount itself stays on one line. `hideBalance` still masks to `₱••••••` and the accessible label remains exactly `All accounts, amount hidden`.
+- Audit of the other Home/My accounts label+amount pairs: the combined balance card, account list rows, account-picker rows and Coming up rows each place label and amount on separate stacked lines; the Home My cards row has no amount. None shares the inline baseline defect, so no other layout was changed.
+
+**RNTL coverage**
+
+New `apps/mobile/src/__tests__/home_balance_card.test.tsx` (5 cases) asserts one accessible text node for `All accounts ₱10,213,489.33`, matching `label` font size on parent and nested amount, `numberOfLines: 1` / `maxFontSizeMultiplier: 1.4` on the amount, hidden masking plus `All accounts, amount hidden`, and long-total behaviour at 360/402/440 pt including the spec's `amount`/`display` token switch. Focused run: `Test Suites: 1 passed, 1 total` / `Tests: 5 passed, 5 total`.
+
+Real check output from the repo root after the fix:
+
+```text
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest --runInBand
+Test Suites: 88 passed, 88 total
+Tests:       827 passed, 827 total
+Snapshots:   0 total
+Time:        98.319 s, estimated 129 s
+Ran all test suites in 4 projects.
+
+npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+
+git diff --check
+(clean, no output)
+```
+
+The 71 lint warnings are pre-existing repository warnings with 0 errors; no new warning was added by the changed files. NOT VERIFIED: device rendering at 360/402/440 pt, VoiceOver/Dynamic Type, Maestro, Playwright, hosted RPCs and reviewer sign-off (captain/owner). Handed back for captain review and `ux-reviewer`.

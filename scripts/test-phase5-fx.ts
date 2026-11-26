@@ -262,7 +262,10 @@ async function runStageETests() {
   const formattedUp = formatFXChange(0.152, 0.261);
   const formattedDown = formatFXChange(-0.082, -0.141);
   assert(
-    formattedUp.startsWith('+') && formattedDown.startsWith('−'),
+    formattedUp.startsWith('+') &&
+      formattedDown.startsWith('−') &&
+      formattedUp.includes('0.15') &&
+      formattedDown.includes('0.08'),
     `[Formatting-Sign] Explicitly renders +/- sign without relying on color alone (${formattedUp}, ${formattedDown})`
   );
 

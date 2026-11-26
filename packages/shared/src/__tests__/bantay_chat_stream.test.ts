@@ -19,10 +19,14 @@ function frames(text: string): Array<{ event: string; data: unknown }> {
 }
 
 describe('Bantay chat SSE wire format', () => {
-  it('limits step ids to the three contract values', () => {
+  it('limits step ids to the frozen contract values', () => {
     expect([...BANTAY_CHAT_STEPS]).toEqual([
       'reading_alerts',
       'checking_guide',
+      'checking_activity',
+      'checking_spending',
+      'checking_limits',
+      'checking_balance',
       'writing',
     ]);
     expect(BANTAY_CHAT_STEPS.every(isBantayChatStep)).toBe(true);
@@ -62,6 +66,32 @@ describe('Bantay chat SSE wire format', () => {
     ]);
     expect(frames(error)).toEqual([
       { event: 'error', data: { error: 'Invalid request' } },
+    ]);
+  });
+
+  it('carries the server-owned language and used steps in an answer frame', () => {
+    const answer = formatBantayChatSSE('answer', {
+      reply: 'ok',
+      actions: ['open_change_password'],
+      source: 'curated',
+      language: 'cebuano',
+      used_steps: [],
+      session_id: 'session',
+      quota_remaining: 27,
+    });
+    expect(frames(answer)).toEqual([
+      {
+        event: 'answer',
+        data: {
+          reply: 'ok',
+          actions: ['open_change_password'],
+          source: 'curated',
+          language: 'cebuano',
+          used_steps: [],
+          session_id: 'session',
+          quota_remaining: 27,
+        },
+      },
     ]);
   });
 });

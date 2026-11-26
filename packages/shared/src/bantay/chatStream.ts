@@ -6,7 +6,15 @@
  * model names or curated-KB content in a step frame.
  */
 
-export const BANTAY_CHAT_STEPS = ['reading_alerts', 'checking_guide', 'writing'] as const;
+export const BANTAY_CHAT_STEPS = [
+  'reading_alerts',
+  'checking_guide',
+  'checking_activity',
+  'checking_spending',
+  'checking_limits',
+  'checking_balance',
+  'writing',
+] as const;
 
 export type BantayChatStep = (typeof BANTAY_CHAT_STEPS)[number];
 

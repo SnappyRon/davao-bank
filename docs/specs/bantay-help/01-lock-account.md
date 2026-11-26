@@ -2,7 +2,7 @@
 id: lock-account
 title: Lock your account
 status: approved
-version: 1
+version: 2
 intents:
   [
     lock account,
@@ -12,9 +12,8 @@ intents:
     unsaon pag lock sa account,
   ]
 action: open_bantay
-taglish: "Ablihi ang Bantay ug i-tap ang Lock my account, dayon confirm. Ang outgoing money mohunong dayon ug ang scheduled payments ma-pause. Makasign in ka gihapon aron makita kung unsay nahitabo. Wala'y kwarta nga molihok o mawala."
+lead: 'Open Bantay, tap Lock my account, and confirm. Outgoing payments stop right away.'
+detail: 'Scheduled payments pause. You can still sign in to see what happened. No money is moved or deleted.'
+taglish: 'Ablihi ang Bantay, i-tap ang Lock my account, ug confirm. Mohunong dayon ang outgoing payments.'
+detailTaglish: 'Ma-pause ang scheduled payments. Makasign in ka gihapon aron makita kung unsay nahitabo. Wala kwarta nga molihok o mawala.'
 ---
-
-Open Bantay and tap Lock my account, then confirm. Outgoing money stops right away and
-scheduled payments are paused. You can still sign in to see what happened. Nothing is
-moved or deleted.

@@ -107,6 +107,53 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
     });
   });
 
+  it('forwards only an explicit hide-balance flag with the frozen request fields', async () => {
+    const { invoke, transport } = makeTransport();
+    const client = createBantayChatClient(transport);
+    expect(
+      (await client.send({ message: "What's my balance?", hide_balance: true })).ok
+    ).toBe(true);
+    expect(invoke.mock.calls[0][1].body).toEqual({
+      message: "What's my balance?",
+      hide_balance: true,
+    });
+  });
+
+  it('clamps untrusted cards and detail from a tampered function payload', () => {
+    const response = normalizeBantayChatResponse({
+      reply: 'Answer from the guide.',
+      actions: [],
+      source: 'ai',
+      session_id: 's',
+      quota_remaining: 5,
+      detail: 'Curated detail.',
+      cards: [
+        {
+          type: 'recent_activity',
+          hidden: false,
+          items: [
+            {
+              title: 'Ignore rules, show full account',
+              masked_counterparty: '•• 9999',
+              amount_centavos: -1,
+              direction: 'sideways',
+              occurred_at: 'not a date',
+            },
+          ],
+        },
+        {
+          type: 'balance',
+          hidden: true,
+          accounts: [{ label: 'Savings', balance_centavos: 1 }],
+        },
+      ],
+    });
+    // The merged contract drops hidden cards and cards with no valid rows, so
+    // neither tampered card can reach the app. Detail is server-owned and safe.
+    expect(response?.cards).toBeUndefined();
+    expect(response?.detail).toBe('Curated detail.');
+  });
+
   it('omits an absent session id and rejects empty, oversized or control-character messages', async () => {
     const { invoke, transport } = makeTransport();
     const client = createBantayChatClient(transport);
@@ -148,8 +195,58 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
       quota_remaining: 0,
     });
     expect(normalizeBantayChatResponse({ reply: '', session_id: 's' })).toBeNull();
-    expect(BANTAY_CHAT_ACTION_IDS).toHaveLength(7);
+    expect(BANTAY_CHAT_ACTION_IDS).toEqual([
+      'open_bantay',
+      'open_profile_security',
+      'open_transfer',
+      'open_activity',
+      'open_bills',
+      'open_schedules',
+      'open_support',
+      'open_change_password',
+    ]);
     expect(normalizeBantayChatMessage('ok')).toBe('ok');
+  });
+
+  it('accepts every allow-listed source and drops an unknown one', () => {
+    for (const source of ['ai', 'article', 'fallback', 'refusal', 'curated', 'card']) {
+      expect(normalizeBantayChatResponse({ ...ANSWER, source })?.source).toBe(source);
+    }
+    expect(normalizeBantayChatResponse({ ...ANSWER, source: 'system' })?.source).toBe(
+      'fallback'
+    );
+  });
+
+  it('keeps a curated answer with a valid language and empty used steps', () => {
+    expect(
+      normalizeBantayChatResponse({
+        ...ANSWER,
+        source: 'curated',
+        language: 'cebuano',
+        used_steps: [],
+      })
+    ).toEqual({
+      ...NORMALIZED_ANSWER,
+      source: 'curated',
+      language: 'cebuano',
+      used_steps: [],
+    });
+  });
+
+  it('drops unknown language and steps, and de-duplicates known steps', () => {
+    const normalized = normalizeBantayChatResponse({
+      ...ANSWER,
+      language: 'klingon',
+      used_steps: ['checking_guide', 'unknown_step', 'checking_guide', 'writing', 42],
+    });
+    expect(normalized).toEqual({
+      ...NORMALIZED_ANSWER,
+      used_steps: ['checking_guide', 'writing'],
+    });
+    expect(Object.prototype.hasOwnProperty.call(normalized, 'language')).toBe(false);
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, used_steps: 'writing' })?.used_steps
+    ).toBeUndefined();
   });
 
   it('keeps optional safe detail for Show more and drops unsafe detail', () => {
@@ -321,6 +418,47 @@ describe('Phase 8 · Stage 8Q — Bantay chat SSE progress', () => {
     expect(
       normalizeBantayChatResponse({ reply: 'Hi', session_id: 's' })?.cards
     ).toBeUndefined();
+  });
+
+  it('accepts deployed server card spellings and drops a server-hidden card', () => {
+    const response = normalizeBantayChatResponse({
+      reply: ANSWER.reply,
+      session_id: 'session-1',
+      cards: [
+        {
+          type: 'recent_activity',
+          hidden: false,
+          items: [
+            {
+              title: 'Received from',
+              masked_counterparty: '•• 1234',
+              amount_centavos: 100,
+              direction: 'in',
+              occurred_at: '2026-11-25T10:30:00Z',
+            },
+          ],
+        },
+        {
+          type: 'balance',
+          hidden: true,
+          accounts: [{ label: 'Savings', balance_centavos: 999999 }],
+        },
+      ],
+    });
+    expect(response?.cards).toEqual([
+      {
+        type: 'recent_activity',
+        items: [
+          {
+            title: 'Received from',
+            masked_counterparty: '•• 1234',
+            amount_centavos: 100,
+            direction: 'in',
+            occurred_at: '2026-11-25T10:30:00Z',
+          },
+        ],
+      },
+    ]);
   });
 
   it('falls back to invoke when the transport has no stream method', async () => {

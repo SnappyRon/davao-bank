@@ -60,14 +60,9 @@ jest.mock('../lib/supabase', () => ({
 declare const global: { IS_REACT_ACT_ENVIRONMENT?: boolean };
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('FXRatesScreen — converter access (§4.1 review fix #2)', () => {
-  it('opens the converter when route mode is convert', async () => {
-    render(<FXRatesScreen />);
-    await waitFor(() => expect(screen.getByLabelText('Amount (PHP)')).toBeTruthy());
-  });
-
-  it('renders a Convert action at the top', async () => {
+describe('FXRatesScreen — converter always visible', () => {
+  it('shows the converter when rendered', async () => {
     await render(<FXRatesScreen />);
-    expect(screen.getByRole('button', { name: 'Open FX converter' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('You send ₱')).toBeTruthy());
   });
 });

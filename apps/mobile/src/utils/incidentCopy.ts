@@ -3,6 +3,7 @@
  * `phase-8-bantay-trust-content.md`. The model never writes or paraphrases
  * these, and no detection detail or guarantee is included.
  */
+import { BANK_PAUSED_MESSAGE } from '@davao-bank/shared';
 
 export interface LocalizedCopy {
   en: string;
@@ -11,7 +12,7 @@ export interface LocalizedCopy {
 }
 
 export const BANK_INCIDENT_NOTICE: LocalizedCopy = {
-  en: 'Davao Bank is checking an issue across the app. Outgoing money is paused for everyone. Your balance is unchanged. We will never ask you to move money.',
+  en: BANK_PAUSED_MESSAGE,
   fil: 'May sinusuring isyu ang Davao Bank sa buong app. Ang paglabas ng pera ay naka-pause para sa lahat. Hindi nagbago ang iyong balance. Hindi kami hihingi ng paglipat ng pera.',
   ceb: 'Adunay gisusi nga isyu sa Davao Bank sa tibuok app. Ang paggula sa kwarta gipause para sa tanan. Wala mausab ang imong balance. Dili kami mangayo og pagbalhin og kwarta.',
 };

@@ -7,6 +7,17 @@
  * sends a message plus the server-issued session id.
  */
 
+import { normalizeBantayChatNotice, type BantayChatNotice } from './chatNotice';
+
+/** Kept local so this file stays both Deno-loadable and React Native-loadable. */
+export type BantayChatLanguage = 'english' | 'filipino' | 'cebuano';
+export type BantayChatSource =
+  'ai' | 'article' | 'fallback' | 'refusal' | 'curated' | 'card';
+
+function isBantayChatLanguage(value: unknown): value is BantayChatLanguage {
+  return value === 'english' || value === 'filipino' || value === 'cebuano';
+}
+
 export const BANTAY_CHAT_ACTION_IDS = [
   'open_bantay',
   'open_profile_security',
@@ -15,6 +26,7 @@ export const BANTAY_CHAT_ACTION_IDS = [
   'open_bills',
   'open_schedules',
   'open_support',
+  'open_change_password',
 ] as const;
 
 export type BantayChatActionId = (typeof BANTAY_CHAT_ACTION_IDS)[number];
@@ -31,7 +43,6 @@ export const BANTAY_CHAT_STEP_IDS = [
 ] as const;
 export type BantayChatStepId = (typeof BANTAY_CHAT_STEP_IDS)[number];
 
-export type BantayChatSource = 'ai' | 'article' | 'fallback' | 'refusal';
 export type BantayChatFailureReason =
   'invalid' | 'offline' | 'rate_limited' | 'daily_limit' | 'server';
 
@@ -40,6 +51,8 @@ export const BANTAY_CHAT_MAX_MESSAGE_LENGTH = 500;
 export interface BantayChatRequest {
   message: string;
   session_id?: string;
+  /** App-local privacy preference. Omitted means amounts stay visible. */
+  hide_balance?: boolean;
 }
 
 /** Exact server-fetched values for the app to render; never model-generated. */
@@ -51,7 +64,8 @@ export interface BantayChatActivityItem {
   title: string;
   masked_counterparty: string;
   amount_centavos: number;
-  direction: 'credit' | 'debit' | 'incoming' | 'outgoing';
+  /** `in`/`out` are the deployed server's spelling; the others are app-local. */
+  direction: 'credit' | 'debit' | 'incoming' | 'outgoing' | 'in' | 'out';
   occurred_at: string;
 }
 export interface BantayChatSpendingCategory {
@@ -77,8 +91,14 @@ export interface BantayChatResponse {
   session_id: string;
   /** 0 means the daily quota is exhausted; NaN means the server omitted it. */
   quota_remaining: number;
+  /** Server-owned reply language; absent when the server did not send one. */
+  language?: BantayChatLanguage;
+  /** Allow-listed steps the server actually ran; absent when none were sent. */
+  used_steps?: readonly BantayChatStepId[];
   /** Absent when the server ran no account lookups. */
   cards?: BantayChatCard[];
+  /** Server-owned incident notice; rendered above `reply`, never generated here. */
+  notice?: BantayChatNotice;
 }
 
 export type BantayChatResult =
@@ -126,7 +146,14 @@ export interface BantayChatClient {
   clear(sessionId: string): Promise<boolean>;
 }
 
-const SOURCES: readonly BantayChatSource[] = ['ai', 'article', 'fallback', 'refusal'];
+const SOURCES: readonly BantayChatSource[] = [
+  'ai',
+  'article',
+  'fallback',
+  'refusal',
+  'curated',
+  'card',
+];
 
 /** Avoids a control-character regex so lint stays clean and intent is explicit. */
 function hasControlCharacters(value: string): boolean {
@@ -235,7 +262,7 @@ export function normalizeBantayChatMessage(message: unknown): string | null {
   return trimmed;
 }
 
-const CARD_DIRECTIONS = ['credit', 'debit', 'incoming', 'outgoing'] as const;
+const CARD_DIRECTIONS = ['credit', 'debit', 'incoming', 'outgoing', 'in', 'out'] as const;
 
 function isSafeText(value: unknown, maxLength = 120): value is string {
   return (
@@ -247,7 +274,7 @@ function isSafeText(value: unknown, maxLength = 120): value is string {
 }
 
 function isCentavos(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value);
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function normalizeCards(raw: unknown): BantayChatCard[] {
@@ -256,6 +283,9 @@ function normalizeCards(raw: unknown): BantayChatCard[] {
   raw.slice(0, 8).forEach((entry) => {
     if (!entry || typeof entry !== 'object') return;
     const value = entry as Record<string, unknown>;
+    // The server sets hidden when the caller asked to mask amounts. Never pass
+    // raw values from such a card to the app; the server contract drops them.
+    if (value.hidden === true) return;
 
     if (value.type === 'balance' && Array.isArray(value.accounts)) {
       const accounts = value.accounts
@@ -359,6 +389,12 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
 
   const cards = normalizeCards(value.cards);
   const detail = isSafeText(value.detail, 500) ? value.detail.trim() : undefined;
+  const language = isBantayChatLanguage(value.language) ? value.language : undefined;
+  const notice = normalizeBantayChatNotice(value.notice);
+  // Only allow-listed step ids survive, once each, in the order sent by the server.
+  const usedSteps: BantayChatStepId[] | undefined = Array.isArray(value.used_steps)
+    ? Array.from(new Set(value.used_steps.filter(isStepId)))
+    : undefined;
   return {
     reply: value.reply,
     ...(detail ? { detail } : {}),
@@ -366,7 +402,10 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
     source,
     session_id: value.session_id,
     quota_remaining: quota,
+    ...(language ? { language } : {}),
+    ...(usedSteps ? { used_steps: usedSteps } : {}),
     ...(cards.length ? { cards } : {}),
+    ...(notice ? { notice } : {}),
   };
 }
 
@@ -405,6 +444,9 @@ function chatBody(request: BantayChatRequest): Record<string, unknown> | null {
   const body: Record<string, unknown> = { message };
   if (typeof request?.session_id === 'string' && request.session_id) {
     body.session_id = request.session_id;
+  }
+  if (typeof request?.hide_balance === 'boolean') {
+    body.hide_balance = request.hide_balance;
   }
   return body;
 }
