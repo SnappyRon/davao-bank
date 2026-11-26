@@ -1,6 +1,25 @@
 /** Inline page for the local Bantay drill console. No external assets or telemetry. */
 
-export const PAGE_HTML = `<!doctype html>
+import { DEMO_TARGETS, DEMO_WARNING_TEXT } from './drill-core.ts';
+
+type PageOptions = { demoEnabled: boolean };
+
+export function pageHtml({ demoEnabled }: PageOptions): string {
+  const demoOptions = demoEnabled
+    ? DEMO_TARGETS.map(
+        (target) => `\n        <option value="${target}">${target}</option>`
+      ).join('')
+    : '';
+
+  const demoControls = demoEnabled
+    ? `
+    <div id="demo-warning" class="warning" role="alert" hidden>${DEMO_WARNING_TEXT}</div>
+    <label id="demo-confirm-label" for="demo-confirm" hidden>Type <strong id="demo-confirm-name"></strong> to confirm this demo account</label>
+    <input id="demo-confirm" type="text" autocomplete="off" spellcheck="false" hidden aria-describedby="demo-warning">
+`
+    : '';
+
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -17,9 +36,10 @@ export const PAGE_HTML = `<!doctype html>
   fieldset { border: 0; margin: 0; padding: 0; }
   legend { font-weight: 650; margin-bottom: .5rem; }
   label { display: block; margin: .45rem 0; }
-  select, button { font: inherit; padding: .45rem .6rem; border: 1px solid #b9c5d8; border-radius: 8px; background: #fff; }
+  select, input, button { font: inherit; padding: .45rem .6rem; border: 1px solid #b9c5d8; border-radius: 8px; background: #fff; }
   button { cursor: pointer; margin: .35rem .35rem 0 0; }
   button:disabled { opacity: .45; cursor: not-allowed; }
+  .warning { color: #8c1d18; background: #fde8e6; border: 1px solid #f1b4ae; border-radius: 8px; padding: .6rem; margin: .6rem 0; font-weight: 650; font-size: .9rem; }
   .controls { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .9rem; }
   #status { display: inline-block; padding: .3rem .75rem; border-radius: 999px; background: #e8edf5; font-weight: 650; font-variant: small-caps; letter-spacing: .04em; }
   #status[data-tone="bad"] { background: #fde8e6; color: #8c1d18; }
@@ -46,9 +66,9 @@ export const PAGE_HTML = `<!doctype html>
       <label for="target">Test account</label>
       <select id="target">
         <option value="test-customer-a@davaobank.ph">test-customer-a@davaobank.ph</option>
-        <option value="test-customer-b@davaobank.ph">test-customer-b@davaobank.ph</option>
+        <option value="test-customer-b@davaobank.ph">test-customer-b@davaobank.ph</option>${demoOptions}
       </select>
-    </fieldset>
+${demoControls}    </fieldset>
     <fieldset style="margin-top:.9rem">
       <legend>Steps</legend>
       <label><input type="checkbox" id="step-1" checked> 1 · Failed password sign-ins</label>
@@ -69,7 +89,7 @@ export const PAGE_HTML = `<!doctype html>
       <button id="stop" type="button">Stop</button>
       <button id="reset" type="button">Reset</button>
     </div>
-    <p class="hint">Reset unlocks only the selected test account and removes the temporary test factor. No password is accepted by this page.</p>
+    <p class="hint">Reset unlocks only the selected account and removes only temporary factors the drill created. No password is accepted by this page.</p>
   </section>
   <section class="card" aria-labelledby="live-heading">
     <h2 id="live-heading">Live status</h2>
@@ -88,6 +108,7 @@ export const PAGE_HTML = `<!doctype html>
 </div>
 <script>
 (function () {
+  var demoEnabled = ${demoEnabled ? 'true' : 'false'};
   var statusEl = document.getElementById('status');
   var metaEl = document.getElementById('meta');
   var timelineEl = document.getElementById('timeline');
@@ -97,12 +118,43 @@ export const PAGE_HTML = `<!doctype html>
   var intensityEl = document.getElementById('intensity');
   var observeEl = document.getElementById('observe');
   var autoscrollEl = document.getElementById('autoscroll');
+  var demoWarning = document.getElementById('demo-warning');
+  var demoConfirm = document.getElementById('demo-confirm');
+  var demoConfirmLabel = document.getElementById('demo-confirm-label');
+  var demoConfirmName = document.getElementById('demo-confirm-name');
   var buttons = {
     start: document.getElementById('start'), pause: document.getElementById('pause'),
     resume: document.getElementById('resume'), stop: document.getElementById('stop'),
     reset: document.getElementById('reset')
   };
   var lastRendered = 0;
+  var lastSnapshot = null;
+
+  function isDemoTarget(value) {
+    return value === 'customer1@davaobank.ph' || value === 'customer2@davaobank.ph';
+  }
+
+  function demoLocal(value) {
+    var at = value.indexOf('@');
+    return at > 0 ? value.slice(0, at) : '';
+  }
+
+  function startReady(snapshot) {
+    if (!snapshot.canStart) return false;
+    var showDemo = demoEnabled && isDemoTarget(targetEl.value);
+    if (!showDemo) return true;
+    return !!demoConfirm && demoConfirm.value.trim() === demoLocal(targetEl.value);
+  }
+
+  function updateDemoUi() {
+    var showDemo = demoEnabled && isDemoTarget(targetEl.value);
+    if (demoWarning) demoWarning.hidden = !showDemo;
+    if (demoConfirmLabel) demoConfirmLabel.hidden = !showDemo;
+    if (demoConfirm) demoConfirm.hidden = !showDemo;
+    if (showDemo && demoConfirmName) demoConfirmName.textContent = demoLocal(targetEl.value);
+    if (!showDemo && demoConfirm) demoConfirm.value = '';
+    if (lastSnapshot) buttons.start.disabled = !startReady(lastSnapshot);
+  }
 
   function row(label, value) {
     var div = document.createElement('div');
@@ -132,6 +184,7 @@ export const PAGE_HTML = `<!doctype html>
   }
 
   function render(snapshot) {
+    lastSnapshot = snapshot;
     statusEl.textContent = snapshot.statusLabel;
     var tone = 'good';
     if (snapshot.status === 'frozen') tone = 'bad';
@@ -148,17 +201,18 @@ export const PAGE_HTML = `<!doctype html>
     bantayEl.appendChild(row('Notifications', (observation.notifications || []).join(' | ') || 'None observed'));
     bantayEl.appendChild(row('System cases', (observation.cases || []).join(', ') || 'None observed'));
     bantayUpdated.textContent = observation.updated ? 'Observed ' + observation.updated : 'Waiting for observation…';
-    buttons.start.disabled = !snapshot.canStart;
-    buttons.pause.disabled = snapshot.status !== 'running';
-    buttons.resume.disabled = snapshot.status !== 'paused';
-    buttons.stop.disabled = !['running', 'paused', 'frozen'].includes(snapshot.status);
-    buttons.reset.disabled = snapshot.status === 'resetting';
-    observeEl.checked = snapshot.observe !== false;
     targetEl.value = snapshot.target;
     intensityEl.value = snapshot.intensity;
     for (var i = 1; i <= 5; i++) {
       document.getElementById('step-' + i).checked = (snapshot.steps || []).indexOf(i) !== -1;
     }
+    updateDemoUi();
+    buttons.start.disabled = !startReady(snapshot);
+    buttons.pause.disabled = snapshot.status !== 'running';
+    buttons.resume.disabled = snapshot.status !== 'paused';
+    buttons.stop.disabled = !['running', 'paused', 'frozen'].includes(snapshot.status);
+    buttons.reset.disabled = snapshot.status === 'resetting';
+    observeEl.checked = snapshot.observe !== false;
   }
 
   function command(name, extra) {
@@ -168,6 +222,9 @@ export const PAGE_HTML = `<!doctype html>
       body.intensity = intensityEl.value;
       body.steps = [1,2,3,4,5].filter(function (n) { return document.getElementById('step-' + n).checked; });
       body.observe = observeEl.checked;
+      if (demoEnabled && isDemoTarget(targetEl.value)) {
+        body.confirm = demoConfirm ? demoConfirm.value.trim() : '';
+      }
     }
     if (extra) Object.keys(extra).forEach(function (key) { body[key] = extra[key]; });
     fetch('/api/command', {
@@ -185,6 +242,13 @@ export const PAGE_HTML = `<!doctype html>
   Object.keys(buttons).forEach(function (name) {
     buttons[name].addEventListener('click', function () { command(name); });
   });
+  targetEl.addEventListener('change', function () {
+    if (demoConfirm) demoConfirm.value = '';
+    updateDemoUi();
+  });
+  if (demoConfirm) demoConfirm.addEventListener('input', function () {
+    if (lastSnapshot) buttons.start.disabled = !startReady(lastSnapshot);
+  });
 
   var source = new EventSource('/api/events');
   source.addEventListener('snapshot', function (event) {
@@ -196,3 +260,6 @@ export const PAGE_HTML = `<!doctype html>
 </script>
 </body>
 </html>`;
+}
+
+export const PAGE_HTML = pageHtml({ demoEnabled: false });
