@@ -70,6 +70,8 @@ export interface BantayChatCard {
 
 export interface BantayChatResponse {
   reply: string;
+  /** Optional progressive detail; the app keeps it behind Show more. */
+  detail?: string;
   actions: BantayChatActionId[];
   source: BantayChatSource;
   session_id: string;
@@ -356,8 +358,10 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
       : Number.NaN;
 
   const cards = normalizeCards(value.cards);
+  const detail = isSafeText(value.detail, 500) ? value.detail.trim() : undefined;
   return {
     reply: value.reply,
+    ...(detail ? { detail } : {}),
     actions,
     source,
     session_id: value.session_id,

@@ -401,9 +401,34 @@ npx jest           -> Test Suites: 84 passed, 84 total
 npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
 ```
 
+## Phase 8 · Stage 8U — Bantay chat polish
+
+Commit: `Phase 8 · Stage 8U — Bantay chat polish` (this commit).
+
+Implemented the authoritative polish spec from `git show phase-8-chat-polish:docs/design/phase-8-bantay-chat-polish.md` on top of merge `829254a` (`Phase 9 · Merge — phase-8-protective-freeze-admin`).
+
+- Welcome empty state: decorative 32 pt Kada, `Hi, I'm Bantay.`, purpose line, four curated questions and `About this chat`; exact info-sheet body, no greeting disclaimer.
+- Assistant cell fixed order: decorative 24 pt avatar, answer-first lead, one source tag (rendered cards → `Your account data`; guide → `Answer from Bantay's guide`; real alert check → `Checked: your security alerts`; otherwise none), non-interactive cards, ≤2 actions, `Show more`/detail, time caption. The duplicate checked note and its hide control are removed; progress is transient.
+- Shared `BantayChatResponse` now carries optional `detail`, strictly normalized (safe text only, capped); the app hides it behind `Show more`/`Show less` and includes disclosure state in the combined accessibility label.
+- Composer: no visible `Message` label, placeholder `Ask Bantay about your account security…`, a11y name `Message Bantay`, 52 pt four-line input with 500-char counter above 450, 44 pt icon-only Send with explicit disabled state in exactly the specified conditions.
+- One pinned footer trust line; one quick-reply rail directly above the composer after the first message; Asia/Manila day separators and per-exchange time captions; polite announcements for steps, answers and errors; Reduce Motion static dot.
+- Exact copy for send failure, offline, daily/minute limit, fallback, clear failure, no-guide and out-of-scope, each with at most one retry path; draft and history preserved on failure.
+- Shared `Card`, `Chip`, `Button` and `AmountText` gained opt-in labelled focus stops / 1.4× text caps for the non-interactive cards; no new dependencies.
+- Rollout guard: the merged Edge Function still has no 8R cards or `detail`, so the data chip `What's my daily limit?` is replaced by `Is my account locked?` in the welcome card and hidden from the composer rail (`BANTAY_CARDS_SHIPPED = false`). No band prose or card-incoming claim is rendered.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 85 passed, 85 total
+                      Tests:       781 passed, 781 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
 ## NOT VERIFIED — chat follow-ups
 
-- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing and server-built account cards: no hosted call or write was made; tests mock the app client/transport.
-- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: this commit is the app-side card renderer only.
-- NOT VERIFIED — device, VoiceOver, Maestro and Playwright rendering, including the composer screenshot and card accessibility labels.
-- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.
+- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing, server-built account cards and the optional `detail` field: no hosted call or write was made; tests mock the app client/transport. The rollout guard is active until backend 8R ships.
+- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: unchanged backend work.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering, including the welcome card, composer, card focus stops and announcement timing.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to `ux-reviewer`.
