@@ -1,7 +1,14 @@
 import React from 'react';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { size, spacing } from '@davao-bank/shared';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
+import { size } from '@davao-bank/shared';
 
 let mockHideBalance = false;
 jest.mock('../context/SettingsContext', () => ({
@@ -53,11 +60,11 @@ import {
   CHAT_INFO_COPY,
   CHAT_MESSAGE_LABEL,
   CHAT_MINUTE_LIMIT_COPY,
+  CHAT_NEW_MESSAGE_LABEL,
   CHAT_NO_GUIDE_COPY,
   CHAT_OFFLINE_COPY,
   CHAT_OUT_OF_SCOPE_COPY,
   CHAT_PLACEHOLDER,
-  CHAT_QUICK_REPLIES,
   CHAT_SEND_FAILURE_COPY,
   CHAT_SHOW_LESS_LABEL,
   CHAT_SHOW_MORE_LABEL,
@@ -128,6 +135,11 @@ function messageInput() {
   return screen.getByLabelText(CHAT_MESSAGE_LABEL);
 }
 
+async function sendFromComposer(text = 'How do I turn on two-step?') {
+  await fireEvent.changeText(messageInput(), text);
+  await fireEvent.press(sendButton());
+}
+
 describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -137,7 +149,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     mockClear.mockResolvedValue(true);
   });
 
-  it('opens on a welcome card with four guarded questions and one pinned trust line', async () => {
+  it('opens on a welcome card with four guarded questions and one trust line in the conversation', async () => {
     await render(<BantayChatScreen />);
 
     expect(screen.getByTestId('bantay-chat-welcome')).toBeTruthy();
@@ -149,7 +161,16 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     );
     expect(screen.queryByRole('button', { name: "What's my daily limit?" })).toBeNull();
     expect(screen.queryByTestId('bantay-chat-quick-replies')).toBeNull();
-    expect(screen.getAllByText(CHAT_DISCLAIMER)).toHaveLength(1);
+
+    const messages = screen.getByTestId('bantay-chat-messages');
+    const [firstChild] = React.Children.toArray(
+      messages.props.children
+    ) as React.ReactElement<{ testID?: string }>[];
+    expect(firstChild?.props.testID).toBe('bantay-chat-disclaimer');
+    expect(within(messages).getByText(CHAT_DISCLAIMER)).toBeTruthy();
+    expect(
+      within(screen.getByTestId('bantay-chat-footer')).queryByText(CHAT_DISCLAIMER)
+    ).toBeNull();
 
     await fireEvent.press(screen.getByTestId('bantay-chat-welcome-about'));
     expect(await screen.findByRole('header', { name: CHAT_ABOUT_LABEL })).toBeTruthy();
@@ -193,7 +214,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(sendButton().props.accessibilityState).toEqual({ disabled: true });
   });
 
-  it('shows one quick-reply rail directly above the composer after the first message', async () => {
+  it('keeps the footer small by hiding suggestion chips once chat starts', async () => {
     await render(<BantayChatScreen />);
     expect(screen.queryByTestId('bantay-chat-quick-replies')).toBeNull();
 
@@ -201,15 +222,42 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
     expect(await screen.findByLabelText(ANSWER_LABEL)).toBeTruthy();
-    const rail = screen.getByTestId('bantay-chat-quick-replies');
-    expect(rail.props.horizontal).toBe(true);
-    expect(rail.props.showsHorizontalScrollIndicator).toBe(true);
-    expect(StyleSheet.flatten(rail.props.contentContainerStyle)).toMatchObject({
-      paddingHorizontal: spacing.xs,
+    expect(screen.queryByTestId('bantay-chat-quick-replies')).toBeNull();
+    expect(screen.getByTestId('bantay-chat-input-slot')).toBeTruthy();
+  });
+
+  it('reserves the measured footer height plus the safe-area inset', async () => {
+    await render(<BantayChatScreen />);
+    const footer = screen.getByTestId('bantay-chat-footer');
+    await fireEvent(footer, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 184 } },
     });
-    CHAT_QUICK_REPLIES.forEach((reply) =>
-      expect(screen.getByRole('button', { name: reply })).toBeTruthy()
+
+    const scroll = screen.getByTestId('bantay-chat-scroll');
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
+      paddingBottom: 184,
+    });
+  });
+
+  it('offers a New message pill when a reply arrives while scrolled up', async () => {
+    await render(<BantayChatScreen />);
+    await fireEvent.scroll(screen.getByTestId('bantay-chat-scroll'), {
+      nativeEvent: {
+        contentOffset: { y: 0 },
+        contentSize: { height: 1200 },
+        layoutMeasurement: { height: 400 },
+      },
+    });
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
+    expect(await screen.findByLabelText(ANSWER_LABEL)).toBeTruthy();
+
+    const pill = screen.getByRole('button', { name: CHAT_NEW_MESSAGE_LABEL });
+    expect(screen.getByText(CHAT_NEW_MESSAGE_LABEL)).toBeTruthy();
+    await fireEvent.press(pill);
+    expect(screen.queryByTestId('bantay-chat-new-message')).toBeNull();
   });
 
   it('shows one progress caption at a time and replaces it with a single source tag', async () => {
@@ -316,6 +364,9 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     );
 
     expect(await screen.findByLabelText(/Show more, collapsed/)).toBeTruthy();
+    expect(screen.getByTestId('bantay-chat-actions').parent?.props.testID).toBe(
+      'bantay-chat-answer'
+    );
     expect(screen.queryByTestId('bantay-chat-detail')).toBeNull();
     const toggle = screen.getByTestId('bantay-chat-show-more');
     expect(toggle.props.accessibilityLabel).toBe(CHAT_SHOW_MORE_LABEL);
@@ -402,9 +453,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     expect(screen.queryByText(CHAT_OFFLINE_COPY)).toBeNull();
 
     mockSendStreaming.mockResolvedValueOnce({ ok: false, reason: 'offline', steps: [] });
-    await fireEvent.press(
-      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
-    );
+    await sendFromComposer();
     expect(await screen.findByText(/You're offline\./)).toBeTruthy();
     await act(async () => {
       mockNetworkListener?.(false);
@@ -551,9 +600,7 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
       screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
     );
     expect(await screen.findByText(/I don't have a guide for that\./)).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole('button', { name: CHAT_WELCOME_QUESTIONS[0] })
-    );
+    await sendFromComposer();
     expect(
       await screen.findByText(/I can only help with Davao Bank security/)
     ).toBeTruthy();
