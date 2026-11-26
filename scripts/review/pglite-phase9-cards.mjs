@@ -31,6 +31,36 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
   await su(`delete from public.security_events where user_id=$1`, [U.A]);
   await su(`update public.security_limits set locked_at=null, unlock_after=null where user_id=$1`, [U.A]);
 
+  // Simulate hosted Vault before seeding: the helper must read the named secret
+  // and must clear the client-readable GUC fallback that PGlite generated.
+  const fallbackKey = (await su(`select current_setting('app.cards_encryption_key', true) k`))[0]?.k;
+  await su(`create schema if not exists vault`);
+  await su(`create table if not exists vault.decrypted_secrets (
+    id uuid primary key default gen_random_uuid(),
+    name text not null unique,
+    decrypted_secret text,
+    created_at timestamptz not null default now()
+  )`);
+  await su(`create table if not exists vault.secrets (
+    id uuid primary key default gen_random_uuid(),
+    name text,
+    secret bytea,
+    created_at timestamptz not null default now()
+  )`);
+  await su(`insert into vault.decrypted_secrets(name, decrypted_secret) values('phase9_cards_key',$1)
+    on conflict (name) do update set decrypted_secret=excluded.decrypted_secret`, [fallbackKey]);
+  await su(`select public._phase9_cards_init_key()`);
+  const clearedGuc = (await su(`select current_setting('app.cards_encryption_key', true) k`))[0]?.k;
+  ok('9H key: Vault init clears the client-readable GUC fallback', clearedGuc === '', JSON.stringify(clearedGuc));
+
+  const suTry = async (sql, params = []) => {
+    try {
+      return { rows: await su(sql, params) };
+    } catch (e) {
+      return { err: e.message };
+    }
+  };
+
   const seed = async (uid) => {
     try {
       const rows = await su('select public.phase9_seed_cards($1) as r', [uid]);
@@ -95,13 +125,39 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
 
   const cardA = cards.find(c => c.user_id === U.A);
   const cardB = cards.find(c => c.user_id === U.B);
+
+  // Key handling: Vault wins over a stale GUC; client roles can neither call
+  // the key/decrypt helpers nor read the Vault secret directly.
+  await su(`select set_config('app.cards_encryption_key','stale-not-the-vault-key',false)`);
+  const vaultPrefer = await su(`select public._phase9_cards_decrypt($1) as pan`, [cardA.pan_ciphertext]);
+  ok('9H key: Vault secret is preferred over a stale GUC fallback',
+    !vaultPrefer.err && vaultPrefer[0]?.pan === cardA.pan, vaultPrefer.err || JSON.stringify(vaultPrefer));
+  await su(`delete from vault.decrypted_secrets where name='phase9_cards_key'`);
+  const failClosed = await suTry(`select public._phase9_cards_decrypt($1) as pan`, [cardA.pan_ciphertext]);
+  ok('9H key: missing Vault secret fails closed instead of using a GUC',
+    /PHASE9_CARDS_KEY_MISSING/.test(failClosed.err || ''), failClosed.err);
+  await su(`insert into vault.decrypted_secrets(name, decrypted_secret) values('phase9_cards_key',$1)`, [fallbackKey]);
+  await su(`select set_config('app.cards_encryption_key','',false)`);
+  const keyAcl = await cust(U.A, `select public._phase9_cards_key() as k`);
+  ok('9H key: authenticated client cannot call the key helper', /permission denied/.test(keyAcl.err || ''), keyAcl.err);
+  const decryptAcl = await cust(U.A, `select public._phase9_cards_decrypt($1) as pan`, [cardA.pan_ciphertext]);
+  ok('9H key: authenticated client cannot call the decrypt helper', /permission denied/.test(decryptAcl.err || ''), decryptAcl.err);
+  const svcDecryptAcl = await as('service_role', null, `select public._phase9_cards_decrypt($1) as pan`, [cardA.pan_ciphertext]);
+  ok('9H key: service_role cannot call the decrypt helper', /permission denied/.test(svcDecryptAcl.err || ''), svcDecryptAcl.err);
+  const vaultAcl = await cust(U.A, `select decrypted_secret from vault.decrypted_secrets where name='phase9_cards_key'`);
+  ok('9H key: client cannot read the Vault key from decrypted_secrets', /permission denied/.test(vaultAcl.err || ''), vaultAcl.err);
+
   const statement = (await su(`select * from public.credit_card_statements where user_id=$1 order by period_start limit 1`, [U.A]))[0];
+  const statementB = (await su(`select * from public.credit_card_statements where user_id=$1 order by period_start limit 1`, [U.B]))[0];
   const biller = (await su(`select id, account_id from public.billers where name='Davao Bank Card (simulation)'`))[0];
   const bakery = (await su(`select id, settlement_account_id from public.demo_merchants where name='Durian City Bakery (demo)'`))[0];
   const onlineMerchant = (await su(`select id, settlement_account_id from public.demo_merchants where name='Davao Online Market (demo)'`))[0];
-  ok('9H seed: demo biller, statement reference and both demo merchants exist',
-    !!statement && /^DBCC-[0-9]{8}$/.test(statement.payment_reference) && !!biller && !!bakery && !!onlineMerchant,
-    JSON.stringify({ statement: statement?.payment_reference, biller: biller?.id, bakery: bakery?.id }));
+  ok('9H seed: demo biller, both statement references and both demo merchants exist',
+    !!statement && /^DBCC-[0-9]{8}$/.test(statement.payment_reference) &&
+    !!statementB && /^DBCC-[0-9]{8}$/.test(statementB.payment_reference) &&
+    statement.payment_reference !== statementB.payment_reference &&
+    !!biller && !!bakery && !!onlineMerchant,
+    JSON.stringify({ statement: statement?.payment_reference, statementB: statementB?.payment_reference, biller: biller?.id, bakery: bakery?.id }));
 
   // RLS: own rows only; no client writes.
   let r = await cust(U.A, `select id from public.digital_debit_cards`);
@@ -274,6 +330,24 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
   ok('9H credit: amount due is derived from ledger-backed payments',
     !r.err && stmtAfter?.paid_cents === 500000 && stmtAfter.amount_due_cents === dueBefore - 500000,
     r.err || JSON.stringify(stmtAfter));
+
+  // Regression: the shared demo biller must not make B's payment resolve A's
+  // card. B funds a small payment, then pays B's own statement successfully.
+  r = await cust(U.B, `select public.deposit($1,100000,'cards-b-funding','test') as r`, [B.id]);
+  ok('9H fixture: B account funded for the shared-biller regression', !r.err, r.err);
+  const dueBeforeB = (await cust(U.B, `select public.get_my_cards() as r`)).rows?.[0]?.r?.credit_card?.amount_due_cents;
+  r = await payCreditBill(U.B, B.id, biller.account_id, statementB.payment_reference, 10000, 'cards-credit-b-own');
+  ok('9H credit: customer B pays B\'s own statement on the shared biller',
+    !r.err && r.rows?.[0]?.r?.biller_name === 'Davao Bank Card (simulation)', r.err || JSON.stringify(r.rows));
+  r = await cust(U.B, `select public.get_my_card_statement($1) as r`, [statementB.id]);
+  const stmtBAfter = r.rows?.[0]?.r;
+  ok('9H credit: the payment is matched to B\'s card, not A\'s',
+    !r.err && stmtBAfter?.paid_cents === 10000 && stmtBAfter.amount_due_cents === dueBeforeB - 10000,
+    r.err || JSON.stringify(stmtBAfter));
+  r = await cust(U.A, `select public.get_my_card_statement($1) as r`, [statement.id]);
+  ok('9H credit: B\'s payment leaves A\'s amount due unchanged',
+    !r.err && r.rows?.[0]?.r?.amount_due_cents === dueBefore - 500000, r.err || JSON.stringify(r.rows));
+
   r = await payCreditBill(U.A, A.id, biller.account_id, statement.payment_reference, 800000, 'cards-credit-overpay');
   ok('9H credit: overpayment is rolled back', /exceeds the amount due/.test(r.err || ''), r.err);
   r = await payCreditBill(U.B, B.id, biller.account_id, statement.payment_reference, 10000, 'cards-credit-cross-customer');
@@ -318,7 +392,7 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
 
   // Definer + empty search_path on every new RPC/helper.
   const fnNames = [
-    '_phase9_cards_encrypt', '_phase9_cards_decrypt', '_phase9_luhn_check_digit',
+    '_phase9_cards_init_key', '_phase9_cards_encrypt', '_phase9_cards_decrypt', '_phase9_luhn_check_digit',
     '_phase9_fake_pan', '_phase9_fake_cvv', '_phase9_cards_spend_today',
     '_phase9_cards_paid_for_statement', '_phase9_format_reference', 'get_my_cards', 'get_my_card_statement',
     'get_my_card_transactions', 'reveal_card_secrets', 'set_card_frozen',
@@ -329,7 +403,7 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
   const fnMeta = await su(`select p.proname, p.prosecdef, coalesce(array_to_string(p.proconfig, ','), '') as cfg
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname = any($1::text[]) order by p.proname`, [fnNames]);
-  ok('9H security metadata: all 23 card functions are SECURITY DEFINER with a locked search_path',
+  ok('9H security metadata: all 24 card functions are SECURITY DEFINER with a locked search_path',
     fnMeta.length === fnNames.length && fnMeta.every(f => f.prosecdef === true &&
       /(^|,)search_path=(""|public, extensions)($|,)/.test(f.cfg)),
     JSON.stringify(fnMeta));
@@ -338,9 +412,11 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     left join aclexplode(p.proacl) a on true
     left join pg_roles r on r.oid=a.grantee
-    where n.nspname='public' and p.proname in ('reveal_card_secrets','set_card_frozen','phase9_seed_cards','_phase9_cards_encrypt')
+    where n.nspname='public' and p.proname in ('reveal_card_secrets','set_card_frozen','phase9_seed_cards',
+      '_phase9_cards_encrypt','_phase9_cards_key','_phase9_cards_decrypt','_phase9_cards_init_key')
     group by p.proname order by p.proname`);
-  ok('9H grants: reveal/control helpers are revoked from anon and public',
-    Array.isArray(grants) && grants.every(g => !g.roles.includes('anon') && !g.roles.includes('public')),
+  ok('9H grants: reveal/control/key helpers are revoked from anon and public',
+    Array.isArray(grants) && grants.length === 7 &&
+    grants.every(g => !g.roles.includes('anon') && !g.roles.includes('public')),
     JSON.stringify(grants));
 }
