@@ -259,6 +259,44 @@ NOT VERIFIED — mobile BantayChat screen, actions map, accessibility, device, M
 NOT VERIFIED — 10 truly parallel provider calls and 600 concurrent reservations (PGlite has one connection); sequential cap and mocked parallel quota cases were run instead.
 NOT VERIFIED — no push or PR; owner/captain reviews and applies after AI + Security review.
 
+````
+
+## Stage 8P — Bantay chat progress steps (function)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `8600efd Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`.
+
+`supabase/functions/bantay-chat/index.ts` now returns a Deno `ReadableStream` with `Content-Type: text/event-stream` when the request sends `Accept: text/event-stream`. Older clients without that header keep the unchanged JSON response. Step frames carry only `{"step":"..."}`; the final frame is `event: answer` with the existing response body, or `event: error` with the existing `{error}` shape. Human-readable labels stay in the app.
+
+Steps are emitted only for work that actually happens: `checking_guide` immediately before the curated KB lookup, `reading_alerts` immediately before loading the caller's security context, and `writing` immediately before a model call or fixed template. Quota/kill-switch fallbacks emit no steps. A failed progress listener cannot change the answer.
+
+```text
+> npm run typecheck
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 85 passed, 85 total
+Tests:       742 passed, 742 total
+EXIT=0
+
+> npm run test:db
+600 passed, 0 failed
+EXIT=0
+
+> npm run check:copy
+PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+EXIT=0
+````
+
+NOT VERIFIED — no hosted deployment, real Gemini call, device, Maestro or VoiceOver check. No push, no PR, no hosted writes, no `.env` read.
+
 ```
 
 ```

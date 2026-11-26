@@ -464,4 +464,78 @@ describe('Bantay chat request pipeline', () => {
       ])
     );
   });
+
+  it('emits only real progress steps, in pipeline order, with id-only payloads', async () => {
+    const deps = baseDeps();
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.status).toBe(200);
+    expect(steps).toEqual([
+      { step: 'checking_guide' },
+      { step: 'reading_alerts' },
+      { step: 'writing' },
+    ]);
+    for (const step of steps) {
+      expect(Object.keys(step)).toEqual(['step']);
+      expect(['reading_alerts', 'checking_guide', 'writing']).toContain(step.step);
+    }
+    expect(JSON.stringify(steps)).not.toMatch(
+      /password|₱|account number|GEMINI|guide text/i
+    );
+  });
+
+  it('does not report reading alerts for an approved guide answer', async () => {
+    const deps = baseDeps({
+      body: { message: 'Unsaon pag lock sa account?', session_id: SESSION },
+    });
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+    const fetchMock = jest.fn() as never;
+    deps.fetchImpl = fetchMock;
+
+    const result = await handleBantayChat(deps);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((result.body as { source: string }).source).toBe('article');
+    expect(steps).toEqual([{ step: 'checking_guide' }, { step: 'writing' }]);
+  });
+
+  it('emits no steps when quota or the kill switch stops the request early', async () => {
+    const deps = baseDeps();
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+    deps.service.rpc = jest.fn(async (name) => {
+      if (name === 'bantay_chat_open_session') return rpcResult(SESSION);
+      if (name === 'bantay_chat_check_quota') {
+        return rpcResult({ allowed: false, reason: 'chat_disabled', quota_remaining: 0 });
+      }
+      return rpcResult(null);
+    }) as never;
+
+    const result = await handleBantayChat(deps);
+
+    expect((result.body as { source: string }).source).toBe('fallback');
+    expect(steps).toEqual([]);
+  });
+
+  it('keeps answering when a progress listener fails', async () => {
+    const deps = baseDeps();
+    deps.onStep = () => {
+      throw new Error('stream disconnected');
+    };
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.status).toBe(200);
+    expect((result.body as { session_id: string }).session_id).toBe(SESSION);
+  });
 });
