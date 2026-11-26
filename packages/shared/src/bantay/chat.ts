@@ -24,6 +24,10 @@ export const BANTAY_CHAT_STEP_IDS = [
   'reading_alerts',
   'checking_guide',
   'writing',
+  'checking_activity',
+  'checking_spending',
+  'checking_limits',
+  'checking_balance',
 ] as const;
 export type BantayChatStepId = (typeof BANTAY_CHAT_STEP_IDS)[number];
 
@@ -38,6 +42,32 @@ export interface BantayChatRequest {
   session_id?: string;
 }
 
+/** Exact server-fetched values for the app to render; never model-generated. */
+export interface BantayChatBalanceAccount {
+  label: string;
+  balance_centavos: number;
+}
+export interface BantayChatActivityItem {
+  title: string;
+  masked_counterparty: string;
+  amount_centavos: number;
+  direction: 'credit' | 'debit' | 'incoming' | 'outgoing';
+  occurred_at: string;
+}
+export interface BantayChatSpendingCategory {
+  name: string;
+  amount_centavos: number;
+}
+export interface BantayChatCard {
+  type: 'balance' | 'recent_activity' | 'monthly_spending' | 'daily_limit';
+  accounts?: BantayChatBalanceAccount[];
+  items?: BantayChatActivityItem[];
+  month?: string;
+  categories?: BantayChatSpendingCategory[];
+  limit_centavos?: number;
+  remaining_centavos?: number;
+}
+
 export interface BantayChatResponse {
   reply: string;
   actions: BantayChatActionId[];
@@ -45,6 +75,8 @@ export interface BantayChatResponse {
   session_id: string;
   /** 0 means the daily quota is exhausted; NaN means the server omitted it. */
   quota_remaining: number;
+  /** Absent when the server ran no account lookups. */
+  cards?: BantayChatCard[];
 }
 
 export type BantayChatResult =
@@ -201,6 +233,109 @@ export function normalizeBantayChatMessage(message: unknown): string | null {
   return trimmed;
 }
 
+const CARD_DIRECTIONS = ['credit', 'debit', 'incoming', 'outgoing'] as const;
+
+function isSafeText(value: unknown, maxLength = 120): value is string {
+  return (
+    typeof value === 'string' &&
+    Boolean(value.trim()) &&
+    value.length <= maxLength &&
+    !hasControlCharacters(value)
+  );
+}
+
+function isCentavos(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value);
+}
+
+function normalizeCards(raw: unknown): BantayChatCard[] {
+  if (!Array.isArray(raw)) return [];
+  const cards: BantayChatCard[] = [];
+  raw.slice(0, 8).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const value = entry as Record<string, unknown>;
+
+    if (value.type === 'balance' && Array.isArray(value.accounts)) {
+      const accounts = value.accounts
+        .slice(0, 12)
+        .filter((account): account is Record<string, unknown> =>
+          Boolean(account && typeof account === 'object')
+        )
+        .map((account) => ({
+          label: account.label,
+          balance_centavos: account.balance_centavos,
+        }))
+        .filter(
+          (account): account is BantayChatBalanceAccount =>
+            isSafeText(account.label, 60) && isCentavos(account.balance_centavos)
+        );
+      if (accounts.length) cards.push({ type: 'balance', accounts });
+      return;
+    }
+
+    if (value.type === 'recent_activity' && Array.isArray(value.items)) {
+      const items = value.items
+        .slice(0, 5)
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object')
+        )
+        .map((item) => ({
+          title: item.title,
+          masked_counterparty: item.masked_counterparty,
+          amount_centavos: item.amount_centavos,
+          direction: item.direction,
+          occurred_at: item.occurred_at,
+        }))
+        .filter(
+          (item): item is BantayChatActivityItem =>
+            isSafeText(item.title, 80) &&
+            isSafeText(item.masked_counterparty, 40) &&
+            isCentavos(item.amount_centavos) &&
+            typeof item.direction === 'string' &&
+            (CARD_DIRECTIONS as readonly string[]).includes(item.direction) &&
+            isSafeText(item.occurred_at, 40) &&
+            !Number.isNaN(Date.parse(item.occurred_at))
+        );
+      if (items.length) cards.push({ type: 'recent_activity', items });
+      return;
+    }
+
+    if (value.type === 'monthly_spending' && Array.isArray(value.categories)) {
+      const categories = value.categories
+        .slice(0, 20)
+        .filter((category): category is Record<string, unknown> =>
+          Boolean(category && typeof category === 'object')
+        )
+        .map((category) => ({
+          name: category.name,
+          amount_centavos: category.amount_centavos,
+        }))
+        .filter(
+          (category): category is BantayChatSpendingCategory =>
+            isSafeText(category.name, 60) && isCentavos(category.amount_centavos)
+        );
+      if (isSafeText(value.month, 40) && categories.length) {
+        cards.push({ type: 'monthly_spending', month: value.month, categories });
+      }
+      return;
+    }
+
+    if (
+      value.type === 'daily_limit' &&
+      isCentavos(value.limit_centavos) &&
+      isCentavos(value.remaining_centavos)
+    ) {
+      cards.push({
+        type: 'daily_limit',
+        limit_centavos: value.limit_centavos,
+        remaining_centavos: value.remaining_centavos,
+      });
+    }
+    // Unknown card types are ignored; they are never rendered.
+  });
+  return cards;
+}
+
 /**
  * Narrows an untrusted function payload to the frozen response contract. An
  * unknown action id or source is dropped/defaulted rather than rendered.
@@ -220,12 +355,14 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
       ? Math.max(0, Math.floor(value.quota_remaining))
       : Number.NaN;
 
+  const cards = normalizeCards(value.cards);
   return {
     reply: value.reply,
     actions,
     source,
     session_id: value.session_id,
     quota_remaining: quota,
+    ...(cards.length ? { cards } : {}),
   };
 }
 
