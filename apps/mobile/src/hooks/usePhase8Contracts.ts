@@ -179,19 +179,40 @@ export async function completeUnlockRpc(): Promise<{
   return { data: normalizeSecuritySettings(data), error: null };
 }
 
-export async function fetchSecurityTimeline(limit = 50): Promise<{
+/** get_security_timeline only accepts p_limit (capped at 200 by the DB). */
+export const SECURITY_TIMELINE_MAX_ROWS = 200;
+
+export interface SecurityTimelineQuery {
+  limit?: number;
+  offset?: number;
+}
+
+/**
+ * The deployed RPC has no p_offset, so paging asks for `offset + limit` rows
+ * and slices locally. A numeric argument keeps existing callers unchanged.
+ */
+export async function fetchSecurityTimeline(
+  query: number | SecurityTimelineQuery = 50
+): Promise<{
   data: SecurityEvent[];
   error: unknown;
 }> {
+  const { limit: rawLimit, offset: rawOffset } =
+    typeof query === 'number' ? { limit: query, offset: 0 } : query;
+  const limit = Math.max(1, Math.floor(rawLimit ?? 50));
+  const offset = Math.max(0, Math.floor(rawOffset ?? 0));
+  if (offset >= SECURITY_TIMELINE_MAX_ROWS) {
+    return { data: [], error: null };
+  }
   if (typeof supabase.rpc !== 'function') {
     return { data: [], error: null };
   }
   const { data, error } = await supabase.rpc('get_security_timeline', {
-    p_limit: limit,
+    p_limit: Math.min(offset + limit, SECURITY_TIMELINE_MAX_ROWS),
   });
   if (error) return { data: [], error };
-  const rows = Array.isArray(data) ? data : [];
-  return { data: rows as SecurityEvent[], error: null };
+  const rows = Array.isArray(data) ? (data as SecurityEvent[]) : [];
+  return { data: rows.slice(offset, offset + limit), error: null };
 }
 
 /** Whether the caller has an unresolved high-severity Bantay event. */
