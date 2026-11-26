@@ -1,107 +1,101 @@
-# OWNERSHIP — Integration coordinator snapshot (2026-11-26, session restart)
+# OWNERSHIP — Integration coordinator snapshot (2026-11-26, Phase 9.5 crypto start)
 
-> Read-only snapshot from `git worktree list`, per-worktree `status --short` / `log -1`, `git diff --name-only <merge-base>..<branch>` and `git merge-tree --write-tree`. Base for the parallel work is `phase-8-integration` at `c8caacf`. All uncommitted work in every worktree was kept; nothing was reset, deleted or staged by this step. This step edits **only this file**.
+> Read-only coordinator snapshot from `git worktree list`, per-worktree `status --short` / `log -1`, `git rev-list --left-right --count <base>...HEAD` and `git merge-tree --write-tree`. This step edits **only this file**; no worktree was reset, staged or cleaned. The earlier `c8caacf`-based snapshot is preserved in commit `164f094`; the integration base has since moved to `phase-8-integration` `0115265`.
 
-## 1. Active work (snapshot 2026-11-26)
+## 1. Active work (snapshot 2026-11-26, Phase 9.5 start)
 
-| Agent                    | Worktree              | Branch                            | Base vs `c8caacf` | Head     | Uncommitted work (non-`node_modules`)                                                                                                                  | State                         |
-| ------------------------ | --------------------- | --------------------------------- | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| be-opencode              | `davao-bank-freeze-db` | `phase-8-protective-freeze`       | `6b6aab5` (-1)    | `c907a8d` | none                                                                                                                                                   | Committed, clean              |
-| be-opencode-2            | `davao-bank-drill`    | `phase-8-drill-console`           | `6b6aab5` (-1)    | `80214f5` | none                                                                                                                                                   | Committed, clean              |
-| fe-opencode              | `davao-bank-freeze-ui` | `phase-8-protective-freeze-ui`    | `6b6aab5` (-1)    | `6b6aab5` | 8 modified screens/hooks + `STATUS.md`; 3 new files (`FrozenMoneyGate.tsx`, `useProtectiveFreeze.ts`, `protectiveFreeze.ts`)                          | In progress — uncommitted     |
-| kilo-2                   | `davao-bank-freeze-admin` | `phase-8-protective-freeze-admin` | `6b6aab5` (-1) | `6b6aab5` | 7 admin files (cases, operations dashboard, live feed, `securityCases.ts`)                                                                             | In progress — uncommitted     |
-| be-opencode-3            | `davao-bank-chat-db`  | `phase-8-bantay-chat-db`          | `6b6aab5` (-1)    | `6b6aab5` | new `20261130100000_phase8_bantay_chat.sql`; untracked `node_modules` entries                                                                          | In progress — uncommitted     |
-| fe-opencode-2            | `davao-bank-chat-ui`  | `phase-8-bantay-chat-ui`          | at base           | `c8caacf` | none                                                                                                                                                   | Clean — work not started      |
-| be-opencode-4            | `davao-bank-cards-db` | `phase-9-cards-db`                | `6b6aab5` (-1)    | `6b6aab5` | none (untracked `node_modules` entries only)                                                                                                           | Clean — migration not written |
-| fe-opencode-3            | `davao-bank-cards-ui` | `phase-9-cards-ui`                | at base           | `c8caacf` | none                                                                                                                                                   | Clean — work not started      |
-| fe-opencode-4            | `davao-bank-goals-ui` | `phase-9-goals-ui`                | `6b6aab5` (-1)    | `6b6aab5` | `packages/shared/src/index.ts` (+1 export), new `TimeDepositPlannerScreen.tsx`, `savingsGoals.ts`                                                    | In progress — uncommitted     |
-| fe-cline                 | `davao-bank-maestro`  | `phase-9-maestro`                 | `6b6aab5` (-1)    | `6b6aab5` | 4 Maestro flows modified; new `more-services-flow.yaml`, `notes/phase-9-maestro.md`                                                                  | In progress — uncommitted     |
+Base for all ahead/behind counts below: `phase-8-integration` **0115265** (`Phase 9 · Merge — phase-9-cards-ui (carousel fix)`). Active prompt: `Phase-9.5-Crypto-Demo-Prompt.md` (owner approved 2026-11-26).
 
-**Reassignment (2026-11-26):** the Antigravity agents ran out of credits, so six worktrees changed hands: chat backend `be-bantay-security` → **be-opencode-3**, chat UI `fe-phase8-screens` → **fe-opencode-2**, cards backend `be-bills-summary` → **be-opencode-4**, cards UI `fe-system-status` → **fe-opencode-3**, goals UI `fe-motion` → **fe-opencode-4**, Maestro `tool-copy-check` → **fe-cline**. Worktrees, branches and heads are unchanged; incoming agents inherit the uncommitted work listed above and must review it before editing (`git diff` / `git status`). Nothing was reset or discarded. The four OpenCode agents already on the board (freeze-db, drill, freeze-ui, freeze-admin) keep their assignments.
+| Agent          | Worktree                    | Branch                     | vs `0115265`   | Head     | Work on disk / planned scope                                                                                                                             | State                                  |
+| -------------- | --------------------------- | -------------------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| kilo-2         | `davao-bank-crypto-db`      | `phase-9.5-crypto-db`      | —              | —        | Planned: migration `20261201000000`, Edge Functions `crypto-worker` / `crypto-reconcile`, shared crypto types + client (per coordinator brief and prompt §9.5A–B) | **BLOCKED — directory absent**         |
+| kilo-3         | `davao-bank-crypto-ui`      | `phase-9.5-crypto-ui`      | at base        | `0115265` | none yet; planned: wallet screens, `App.tsx` route behind `EXPO_PUBLIC_CRYPTO_DEMO=1`, More services tile, `scripts/crypto-devnet-setup.mjs`             | Clean — work not started (worktree locked) |
+| be-opencode-3  | `davao-bank-chat-db`        | `phase-8-bantay-chat-db`   | behind 18, ahead 4 | `8886b32` | committed chat-quality fix (language, context, attribution) in `packages/shared/src/bantay/*`, chat screen and tests                                       | Unmerged — 4 commits ahead, 4 conflicts |
+| fe-opencode-4  | `davao-bank-fx-polish`      | `phase-9-fx-polish`        | at base        | `0115265` | none yet; FX polish ownership moved here from `davao-bank-goals-ui`                                                                                         | Clean — work not started               |
+| fe-cline       | `davao-bank-maestro`        | `phase-9-maestro`          | behind 73, ahead 1 | `9fbbbc1` | uncommitted `docs/agents/STATUS.md` + `docs/agents/notes/phase-9-maestro.md` (Maestro flows committed in `9fbbbc1`)                                     | In progress — uncommitted docs         |
 
-Supporting branches (already in or behind the base, no new writes this step): `phase-9-hub` `2282f35` (MoreServicesScreen + App.tsx + HomeScreen, ancestor of `c8caacf`), `phase-8-kada-float` `0925eba` (FloatingKada, ancestor of `c8caacf`), `phase-8-drill-spec`, `phase-8-bantay-chat-design`.
+**Already integrated (quiet branches, no active work):** freeze-db `99235fe`, drill `8034797`, freeze-ui `48f3769`, freeze-admin `68b53d5`, chat-ui `36221ae`, cards-db `f00ec40`, cards-ui `0b2ab7d`, goals-ui `438f674` — all are at or behind `0115265` with nothing ahead. Supporting spec/merge branches: `phase-8-drill-spec`, `phase-8-bantay-chat-design`, `phase-9-hub` `2282f35`, `phase-8-kada-float` `0925eba`.
 
-`6b6aab5` is one commit behind `c8caacf` (`Phase 9 · Merge — phase-9-fx-converter`). Every `-1` worktree must merge/rebase `c8caacf` before branch integration; `git merge-tree --write-tree c8caacf <branch>` returned rc=0 for both committed branches, so the lag itself is mechanical.
+**Handoff history:** the six Antigravity worktrees were reassigned on 2026-11-26 (chat DB → be-opencode-3, chat UI → fe-opencode-2, cards DB → be-opencode-4, cards UI → fe-opencode-3, goals UI → fe-opencode-4, Maestro → fe-cline). `kilo-2` previously held freeze-admin and now owns both 9.5A DB and 9.5B Edge; `kilo-3` (was tool-ci / fe-phase8-screens) owns 9.5C setup and 9.5D mobile. `fe-general-codex` owns 9.5E admin (no worktree observed this step).
+
+**Blocker:** `find /Users/ronalbert -maxdepth 2 -type d -iname '*crypto*'` returns only `davao-bank-crypto-ui`; `davao-bank-crypto-db` is neither on disk nor registered in `git worktree list`. The captain must create/register that worktree from `0115265` before kilo-2 can start. The crypto-ui worktree is registered but `locked`.
 
 ## 2. Hot files — ownership and predicted conflicts
 
-| # | Path / area                                | Current owner (evidence)                                                                                 | Other claimants                                                                     | Predicted conflict / risk                                                                                                                        | Rule / order                                                                                                     |
-| - | ------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| 1 | `apps/mobile/src/screens/HomeScreen.tsx`   | Hub tiles + FloatingKada indicator already in base (`2282f35`, `0925eba`); freeze-ui now rewrites the Bantay row into a freeze banner and touches tile guards | chat-ui, cards-ui, goals-ui will want entry points; maestro asserts Home copy      | Same JSX region: freeze banner vs new tiles vs Kada bubble. `git diff` in freeze-ui shows the Bantay row replacement and `ShieldAlert` import   | Freeze-ui merges first; then **one** UI writer at a time adds tile/bubble changes. Captain resolves HomeScreen   |
-| 2 | `apps/mobile/src/components/FloatingKada.tsx`, `components/index.ts` | Kada float merged at `0925eba`; barrel export present in `c8caacf` (`components/index.ts:38`)       | Spec's new protective-freeze bubble (B5, priority over B1–B4) has no owner/branch yet | Bubble title/body must follow approved spec §2.2 and keep `accessible={false}` on art; barrel export is shared                                  | Assign one bubble owner before any UI merge; no parallel edits to the barrel                                     |
-| 3 | `apps/mobile/src/screens/MoreServicesScreen.tsx` (hub tiles) | Hub commit `2282f35` owns the 8 current tiles (service requests, goals, appointments, cards, FX, etc.) | chat-ui, cards-ui, goals-ui; maestro smoke test `more-services-flow.yaml`           | Parallel tile insertions into the same array will conflict; copy/labels feed Maestro asserts                                                    | Hub integrator (captain) is sole writer; feature agents export screens and request tile wiring                   |
-| 4 | `packages/shared/src/index.ts`              | goals-ui uncommitted `+ export * from './savingsGoals'`                                                 | chat-db / cards-db shared clients, freeze types, any new helper                     | Additive line at EOF; concurrent appends produce a merge conflict (uncommitted, so invisible to `merge-tree`)                                    | goals-ui keeps the export; later writers rebase and append after it; no barrel rewrites                           |
-| 5 | Root `package.json` (+ `jest.config.js`)    | drill-console `80214f5` added `"drill"` and a Jest `scripts` project; no dependency changes              | chat-db, cards-db, goals-ui, maestro all need their own script entries              | Same `scripts` block; concurrent additions conflict. Standoff: no other agent may edit while drill-console work is unintegrated                 | Captain adds all remaining script entries after the drill branch lands; no new dependencies                       |
-| 6 | Notification type lists                    | freeze-db `c907a8d` added `bantay_protective_lock → 'Bantay froze your account'` to `InboxScreen.TYPE_TITLES` and imported the PGlite suite in `pglite-behavior.mjs`; its migration writes the exact contract body | chat-db / cards-db notification types; `_bantay_event` generic `account_alert` path in the alerts migration | Lists are string maps/SQL inserts; a second writer can drop the exact title/body or emit two notifications                                     | One writer per list, in order: freeze-db → chat/cards. Never change the contract strings; single notification only |
-| 7 | `apps/mobile/App.tsx` routes                | Hub commit `2282f35` added `MoreServices` route and is already in base                                 | new Bantay-chat, cards and goals screens all need routes                            | Route import/type/registration block is shared; no current uncommitted App.tsx edits, so conflict starts when UI branches commit                 | Single route owner (captain/hub integrator); screen agents must not edit App.tsx                                   |
-| 8 | Migration numbering `20261130000000` / `100000` / `200000` | `20261130000000_phase8_bantay_protective_lock.sql` committed on freeze-db; `20261130100000_phase8_bantay_chat.sql` untracked on chat-db | cards-db/bills-summary reserved for `20261130200000` (not created yet)              | No filename collision today, but order matters: protective lock → chat → cards. Spec §6.7 proposed `20261129210000`; owner's `20261130000000` supersedes it | Reserve `100000` for chat-db, `200000` for cards-db; captain applies in filename order, reviewer only             |
+| # | Path / area | Current owner (evidence) | Other claimants | Predicted conflict / risk | Rule / order |
+| - | ----------- | ------------------------ | --------------- | ------------------------- | ------------ |
+| 1 | `apps/mobile/App.tsx` routes and `RootStackParamList` | kilo-3 adds a wallet route gated by `EXPO_PUBLIC_CRYPTO_DEMO=1`; hub route `MoreServices` already in base | fe-opencode-4 FX polish may touch FX route/screen imports; fe-cline Maestro asserts navigation | Four shared edit sites: import block, param-list union, flag guard, `RootStack.Screen` registration (base `:69`, `:123`, `:530`, `:599`) | One writer at a time. Route must be unreachable when flag is unset. Captain owns final merge |
+| 2 | `apps/mobile/src/screens/MoreServicesScreen.tsx` (hub tiles) | kilo-3 owns the new crypto tile per brief | fe-opencode-4 FX polish (FX converter tile), fe-cline Maestro (`more-services-flow.yaml`) | Five shared edit sites: `ServiceId` union (`:35`), `SERVICES_ENABLED` (`:44`), `ServiceRouteTarget` union (`:61`), `MORE_SERVICE_SECTIONS` (`:93`), `navigateToTarget` switch (`:196`) | Single writer; captain sequences kilo-3 and FX polish. Feature agents do not edit each other's tile entries |
+| 3 | `packages/shared/src/index.ts` | 19 additive exports already accumulated, incl. `./bantay/chat*` and `./savingsGoals` | kilo-2 adds crypto types/client; any later shared helper | Concurrent EOF appends conflict; uncommitted work is invisible to `merge-tree` | Additive export at EOF only; one writer at a time; no barrel rewrites |
+| 4 | `packages/shared/src/bantay/*` | be-opencode-3 owns chat quality (`8886b32` touched 12 bantay files) | crypto work must not enter this package | `merge-tree` reports `chatHelp.ts` conflict vs base; `chat.ts` and other bantay files merge clean | be-opencode-3 resolves its own conflicts; crypto code lives in a separate `crypto/` module |
+| 5 | `supabase/migrations/20261201000000_*.sql` | kilo-2 reserves this slot for 9.5A | none | Base's last migration is `20261130500000_phase9_cards_labels.sql`; no filename collision, but order matters | New file only; never edit an applied migration; captain/reviewer applies to hosted after Security review |
+| 6 | `supabase/functions/crypto-worker`, `crypto-reconcile`, Vault key access | kilo-2 (9.5B) | none | Cron duplication, double-send, fresh blockhash before expiry, key logging | Duplicate tick must not double-send; retry uses same signature; key never logged; reconciler never auto-moves money |
+| 7 | `scripts/crypto-devnet-setup.mjs` | kilo-3 (9.5C) | none | Idempotency after devnet reset; secret leakage in logs/repo | Re-runnable; no secret printed; no `.env` read by coordinator; runbook in `docs/` |
+| 8 | Root `package.json` / lockfile | captain only | kilo-2 (`@solana/web3.js` D16 exact pin, script entries), kilo-3 (setup script), fe-opencode-4, fe-cline | Shared `scripts` block; dependency additions must stay within D16 | Only D16's exact-pinned dependency is approved; no other new deps; captain adds all script entries |
+| 9 | Notification type lists / `InboxScreen.TYPE_TITLES` | base has the 8J `bantay_protective_lock` contract | kilo-2 may add crypto conversion / mismatch notification types | A concurrent map edit can drop the exact Bantay title/body or duplicate notifications | Additive only; never change `Bantay froze your account` or its exact body |
+| 10 | `docs/agents/STATUS.md` | shared captain log | be-opencode-3 (conflict), fe-cline (uncommitted), every agent after each step | `merge-tree` conflict for chat-db; maestro has uncommitted copy | Coordinator did not touch it; captain resolves chat-db conflict when merging |
 
 ## 3. Merge predictions (real output)
 
-`git merge-tree --write-tree` on the committed branches:
+Against current base `0115265`:
 
 ```
-c8caacf vs phase-8-drill-console      rc=0
-c8caacf vs phase-9-hub                rc=0
-phase-8-protective-freeze vs phase-8-drill-console   rc=1
-  CONFLICT (content): Merge conflict in docs/agents/STATUS.md
-phase-8-protective-freeze vs phase-9-hub             rc=0
-phase-8-drill-console vs phase-9-hub                 rc=0
-phase-8-protective-freeze vs phase-9-cards-db        rc=0
-phase-8-protective-freeze vs phase-9-goals-ui        rc=0
-phase-8-drill-console vs phase-9-goals-ui            rc=0
-phase-9-hub vs phase-9-goals-ui                      rc=0
-phase-8-protective-freeze vs phase-8-drill-spec      rc=0
-phase-8-drill-console vs phase-8-drill-spec          rc=0
+git merge-tree --write-tree 0115265 phase-8-bantay-chat-db   rc=1
+  CONFLICT (content): PHASE8_REPORT.md
+  CONFLICT (content): apps/mobile/src/__tests__/bantay_chat_screen.test.tsx
+  CONFLICT (content): docs/agents/STATUS.md
+  CONFLICT (content): packages/shared/src/bantay/chatHelp.ts
+git merge-tree --write-tree 0115265 phase-9-maestro          rc=0
 ```
 
-Caveat: `merge-tree` cannot see the uncommitted work in freeze-ui, freeze-admin, chat-db, goals-ui or maestro — rows 1–7 above are predicted from `git diff`/`status`, not from `merge-tree`.
+Crypto branches have no commits yet, so their merges are NOT VERIFIED; rows 1–9 above are predicted from current file layout, not from `merge-tree`. All other active branches are at or behind the base (`ahead=0`) and need no merge. Older `c8caacf`-era `merge-tree` results are archived in commit `164f094` and superseded by the list above.
 
-## 4. Contract check and risks to captain
+## 4. Risks to captain
 
-Contract verified in code: freeze is the existing `_lock_account(p_user_id, 'bantay')` (freeze-db migration `:173`); no new unlock RPC (existing `request_unlock` / `complete_unlock` / `admin_unlock_user`); notification type `bantay_protective_lock` with the exact body, and `InboxScreen.TYPE_TITLES` title `Bantay froze your account`; no copy instructs the user to move money.
-
-- **R1 — UI copy drift:** freeze-ui `protectiveFreeze.ts` sets `PROTECTIVE_FREEZE_HOME_TITLE = 'Account frozen by Bantay'` and `PROTECTIVE_FREEZE_CONFIRM_LABEL = "Confirm it's me"`. Approved spec §2.2 requires Home title `Bantay froze your account` and button `Open Bantay`. Ruling needed before that UI merges.
-- **R2 — Kada bubble:** `PROTECTIVE_FREEZE_KADA_BODY` omits the mandatory sentence `Davao Bank will never ask you to move your money.` and the spec's "Check Bantay" wording. No bubble is wired yet; assign an owner.
-- **R3 — backend/spec divergence:** the committed freeze migration adds a new `bantay_protective_locks` table, inserts the `protective_lock` event directly and re-creates `_bantay_event`, rather than hooking the rule inside `_bantay_event` after insert as spec §1.1 describes. It still reuses the 8D lock and keeps `_transfer_core` untouched; Security review should confirm grants, recursion guard and the single-notification path.
-- **R4 — UI token drift:** `FrozenMoneyGate.tsx` uses raw `fontSize`/`lineHeight`/`fontWeight: '700'` instead of theme tokens; UI/UX and copy checks should run on the merged branch, not on the base.
-- **R5 — script ownership:** only drill-console owns root `package.json` / `jest.config.js`; its diff adds no dependencies. Other agents must request script entries rather than edit those files.
-- **R6 — test accounts:** drill-core hard-restricts targets to the two literal test addresses; other suites must import `scripts/lib/test-accounts.ts`. No `.env` value was read in this step; no hosted write, no push.
-- **R7 — doc-rule conflict in the brief:** the task said "update `docs/agents/OWNERSHIP.md` (only that file)" while the same brief's rule list said "don't edit … OWNERSHIP.md". The specific task was treated as controlling; no `STATUS.md`, `ROADMAP.md` or `Phase-*.md` was edited, and this contradiction is reported rather than silently resolved.
-- **R8 — environment:** the main checkout's `node_modules` is broken (`eslint`, `prettier` and Expo tsconfig missing); checks were therefore run in the clean `davao-bank-p8-integration` worktree at `c8caacf`, not against any agent's uncommitted work.
+- **C1 — crypto-db worktree missing.** No directory and no worktree registration for `davao-bank-crypto-db`. kilo-2 cannot start until it is created from `0115265`; prompt assigns both DB (9.5A) and Edge Functions (9.5B) to the same agent/worktree.
+- **C2 — route/tile contention.** kilo-3 (`App.tsx`, `MoreServicesScreen.tsx`) overlaps fe-opencode-4's FX polish and fe-cline's Maestro assertions. One writer per file; flag must gate route, tile and every code path.
+- **C3 — shared package collisions.** kilo-2's barrel export and be-opencode-3's unmerged bantay work touch adjacent areas; `chatHelp.ts` already conflicts with base. Resolve chat-db before adding crypto exports.
+- **C4 — money and hosted boundaries.** `_transfer_core`, ledger and idempotency keys stay unchanged; source of truth is the ledger, chain is a mirror. No hosted migration, Vault secret, Edge deploy or cron change by an agent; Security review and owner apply first. No mainnet, no real token, no keys on device or in repo.
+- **C5 — flag/copy contract.** With `EXPO_PUBLIC_CRYPTO_DEMO` unset: no wallet route, tile or reachable code path. Every wallet screen shows `Test network — no real value`; fixed rate ₱1.00 = 1 DVO test; never described as purchasable.
+- **C6 — dependency scope.** Only D16's exact-pinned `@solana/web3.js` is approved; no other dependency or lockfile churn.
+- **C7 — chat-db unmerged.** Four commits ahead with four conflicts (§3); chat-quality fixes are not in the base yet.
+- **C8 — maestro uncommitted docs.** `STATUS.md` and `notes/phase-9-maestro.md` are uncommitted; hub-tile copy changes require a Maestro update after the UI lands.
+- **C9 — doc-rule contradiction (still open).** The original brief said "update `docs/agents/OWNERSHIP.md` (only that file)" while its rule list said don't edit `OWNERSHIP.md`; the specific task was treated as controlling. No `STATUS.md`, `ROADMAP.md` or `Phase-*.md` was edited by this coordinator.
+- **C10 — check baseline only.** Checks ran in the clean `davao-bank-p8-integration` worktree at `0115265`, not against any unmerged or unstarted Phase 9.5 work. The main checkout's dependency tree is still broken for `eslint`/`prettier`/Expo tsconfig. NOT VERIFIED: crypto code, device demo, hosted behaviour, live money flows, reviewer sign-off, Playwright/Maestro.
 
 ## 5. Integration order proposal
 
-1. Merge freeze-db (`c907a8d`) and drill-console (`80214f5`) first; resolve `docs/agents/STATUS.md` (the only committed-branch conflict).
-2. Land chat-db's `20261130100000` migration and cards-db's reserved `20261130200000`; run `test:db` after each.
-3. Merge freeze-ui (HomeScreen/banner) before any chat/cards/goals UI work; apply captain's ruling on R1/R2 first.
-4. Add chat-ui, cards-ui and goals-ui one at a time; App.tsx routes and MoreServices tiles are edited only by the single hub integrator.
-5. Merge freeze-admin and maestro last; rerun copy audit and Maestro after the final UI copy is in place.
+1. Resolve and merge be-opencode-3's four chat-db commits (conflicts in §3) into `0115265`; rerun `test:db` and copy audit.
+2. Create/register `davao-bank-crypto-db` from `0115265`; land 9.5A migration and 9.5B Edge Functions + shared crypto exports; Security review before any hosted apply/deploy.
+3. Sequence the two UI writers on `App.tsx` / `MoreServicesScreen.tsx`: fe-opencode-4 FX polish and kilo-3 wallet tile, one at a time, captain merging between them.
+4. Add `scripts/crypto-devnet-setup.mjs` and runbook; CI/CD review; no secret in logs.
+5. Update Maestro flows last; rerun copy audit, Jest and `test:db` on the final integrated tree. 9.5E admin screen (`fe-general-codex`) follows after the conversion RPCs are settled.
 
 ## 6. Standing rules and retained decisions
 
-- Never run `npm install`, `npm ci` or `npm update` in a worktree whose `node_modules` is a symlink; never add dependencies unless the brief names them.
-- Never change `package.json` or the lockfile unless the brief says so (drill-console's approved script entries are the exception).
-- Stage files by name; never push; never write to the hosted project; read-only Supabase queries only; never read `.env`.
-- Money engine (`_transfer_core`, ledger, idempotency keys, `run_due_scheduled_payments`) stays unchanged; all money moves through server functions.
-- Protective freeze is the existing Bantay lock; unlock keeps the 1-hour customer wait and aal2 staff path; one notification with the contract strings; mock copy never tells users to move money.
+- Stage files by name; never push or open PRs; never write to hosted Supabase; read-only hosted queries only; never read `.env`.
+- No `npm install` / `ci` / `update` in worktrees with symlinked `node_modules`; no dependencies beyond D16's exact pin.
+- Money moves only through server functions; `_transfer_core`, ledger, idempotency keys and `run_due_scheduled_payments` are unchanged.
+- New migration only, `YYYYMMDDhhmmss_description.sql`; never edit an applied one.
+- Protective-freeze contract retained: existing Bantay `_lock_account(...,'bantay')`, existing unlock paths, one notification with the exact title/body, no "move money" copy.
+- Phase 9.5 additions: demo-only devnet wallet, flag-gated, "Test network — no real value" on every wallet screen, ledger as source of truth, custodial keys in Vault, reconciler never auto-moves money.
 
-## 7. Check output (real, clean `davao-bank-p8-integration` at `c8caacf`)
+## 7. Check output (real, clean `davao-bank-p8-integration` at `0115265`)
 
 ```
-npm run typecheck   -> exit 0 (admin, mobile, shared: tsc --noEmit clean)
-npm run lint        -> ✖ 71 problems (0 errors, 71 warnings)
-npm run format:check-> All matched files use Prettier code style!
-npx jest --runInBand-> Test Suites: 75 passed, 75 total; Tests: 636 passed, 636 total
-npm run test:db     -> 469 passed, 0 failed
-npm run check:copy  -> PASS Copy audit clean across 185 files (17 justified allowlist match(es)).
+npm run typecheck    -> exit 0 (admin, mobile, shared: tsc --noEmit clean)
+npm run lint         -> ✖ 71 problems (0 errors, 71 warnings), all pre-existing
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 87 passed, 87 total; Tests: 823 passed, 823 total
+npm run test:db      -> 635 passed, 0 failed (exit 0 on clean re-run)
+npm run check:copy   -> PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
 ```
 
-Main checkout (Phase 7 branch, broken dependency tree): `npm run typecheck` exit 2 with missing modules / `expo/tsconfig.base` not found; `npm run lint` and `npm run format:check` exit 127 (`eslint`/`prettier: command not found`). These are environment failures, not failures of this docs-only change. NOT VERIFIED: any check against the uncommitted work in the parallel worktrees; device, hosted and live money flows.
+The first `npm run test:db` invocation returned exit 1 with its streamed output truncated before a failure line; a clean re-run redirected to a log returned exit 0 with `635 passed, 0 failed`. No failure was reproduced. Checks do not cover chat-db's unmerged commits or any Phase 9.5 work.
 
 ## 8. Notes for captain
 
-- Five worktrees are mid-edit; this map is a snapshot, not a frozen state. Re-run `git status --short` in each before merging.
-- Six worktrees were reassigned from out-of-credit Antigravity agents to OpenCode/Cline agents on 2026-11-26 (see reassignment note in §1). The incoming agents must take over uncommitted work rather than restart it; the captain should confirm each new agent has the active prompt and the test-account/copy contracts before they resume.
-- The one committed-branch conflict is `docs/agents/STATUS.md` (freeze-db vs drill-console). Uncommitted `STATUS.md` also exists in freeze-ui; this coordinator did not touch it per the "only that file" instruction.
-- Do not mark UAT rows or reviewer files; route the copy and SQL divergences (R1–R4) to the appropriate reviewers.
+- This is a snapshot, not a frozen state; re-run `git status --short` and `rev-list` in each worktree before merging.
+- `kilo-2` has two assignments spanning DB/Edge in one worktree that does not exist yet (C1); `kilo-3` has setup script + mobile UI in a locked worktree.
+- `fe-opencode-4` moved from goals UI (merged at `438f674`) to FX polish; goals UI has no active owner now.
+- Do not mark UAT rows or reviewer-owned files; route C4/C5 to Security/UI/UX and C6 to CI/CD as the prompt's gate requires.
