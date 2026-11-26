@@ -29,9 +29,6 @@ const SUPABASE_URL =
 const ANON_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const TEST_PASSWORD = process.env.SEED_PASSWORD || process.env.E2E_PASSWORD || '';
-const CUSTOMER1 = TEST_CUSTOMER_A;
-const CUSTOMER2 = TEST_CUSTOMER_B;
-const ADMIN = TEST_ADMIN;
 const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 // > ₱10,000 so the "no 5-payment baseline" branch of the score still adds 30.
 const HIGH_RISK_AMOUNT = 1_200_000;
@@ -187,13 +184,13 @@ async function runSuite() {
   const adminClient = makeClient();
   const aal1Customer = makeClient();
 
-  console.log('[1/5] Checking demo accounts and authenticators...');
-  const user1 = await signIn(customer1, CUSTOMER1, 'customer1');
-  await assertNoRealAuthenticator(customer1, 'customer1');
-  const user2 = await signIn(customer2, CUSTOMER2, 'customer2');
-  await signIn(adminClient, ADMIN, 'admin');
-  await assertNoRealAuthenticator(adminClient, 'admin');
-  await signIn(aal1Customer, CUSTOMER1, 'aal1 customer1');
+  console.log('[1/5] Checking dedicated test accounts and authenticators...');
+  const user1 = await signIn(customer1, TEST_CUSTOMER_A, 'customer A');
+  await assertNoRealAuthenticator(customer1, TEST_CUSTOMER_A);
+  const user2 = await signIn(customer2, TEST_CUSTOMER_B, 'customer B');
+  await signIn(adminClient, TEST_ADMIN, 'dedicated admin');
+  await assertNoRealAuthenticator(adminClient, TEST_ADMIN);
+  await signIn(aal1Customer, TEST_CUSTOMER_A, 'aal1 customer A');
 
   const from = await fetchActiveAccount(customer1, user1);
   const to = await fetchActiveAccount(customer2, user2);
@@ -220,8 +217,11 @@ async function runSuite() {
 
   console.log('[2/5] Creating a challenge and confirming a high-risk payment...');
   await withStepUpCleanup(async () => {
-    await temporaryStepUp(customer1, { email: CUSTOMER1, password: TEST_PASSWORD });
-    await temporaryStepUp(adminClient, { email: ADMIN, password: TEST_PASSWORD });
+    await temporaryStepUp(customer1, {
+      email: TEST_CUSTOMER_A,
+      password: TEST_PASSWORD,
+    });
+    await temporaryStepUp(adminClient, { email: TEST_ADMIN, password: TEST_PASSWORD });
 
     const key = `bantay-live-${randomUUID()}`;
     const installId = `bantay-live-${randomUUID()}`;
@@ -249,7 +249,7 @@ async function runSuite() {
     }
     if (prepared.challenge_required !== true || Number(prepared.score) < 70) {
       notVerified(
-        `demo accounts produced a score of ${prepared.score} (below 70); no challenge was raised`
+        `dedicated test accounts produced a score of ${prepared.score} (below 70); no challenge was raised`
       );
     }
     assert(
@@ -436,11 +436,15 @@ async function runSuite() {
       p_note: 'Bantay RLS probe',
     });
     assert('customer1 cannot call admin_unlock_user', Boolean(customerAdminError));
-    const { data: anonEvents } = await probe
+    const { data: anonEvents, error: anonEventsError } = await probe
       .from('security_events')
       .select('id')
       .limit(1);
-    assert('anon cannot read security events', anonEvents?.length === 0);
+    assert(
+      'anon cannot read security events',
+      Boolean(anonEventsError) || !anonEvents || anonEvents.length === 0,
+      anonEventsError?.message
+    );
 
     console.log('\n[5/5] Temporary authenticators will now be removed...\n');
   });
