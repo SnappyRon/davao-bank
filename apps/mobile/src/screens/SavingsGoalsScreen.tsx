@@ -87,14 +87,17 @@ export function plannedGoalProgress(
   return null;
 }
 
-function ProgressBar({ percent }: { percent: number }) {
+function ProgressBar({ percent, label }: { percent: number; label: string }) {
   const clamped = Math.max(0, Math.min(100, percent));
+  // Keep the visible wording and the spoken wording in sync. "%" is written
+  // out so screen readers announce the value instead of saying "percent sign".
+  const spokenLabel = label.replace(/%/g, ' percent');
   return (
     <View
       testID="goal-progress"
       style={styles.progressTrack}
       accessibilityRole="progressbar"
-      accessibilityLabel={`Planned progress: ${clamped.toFixed(0)} percent of target`}
+      accessibilityLabel={spokenLabel}
       accessibilityValue={{ min: 0, max: 100, now: clamped }}
     >
       <View style={[styles.progressFill, { width: `${clamped}%` }]} />
@@ -395,6 +398,12 @@ export function SavingsGoalsScreen() {
     editingGoal && editingGoal.target_date < todayIso
       ? editingGoal.target_date
       : todayIso;
+  const targetDateTriggerLabel = form.targetDate
+    ? `Target date: ${formatDisplayDate(form.targetDate)}`
+    : 'Choose target date';
+  const targetDateAccessibilityLabel = fieldErrors.targetDate
+    ? `${targetDateTriggerLabel}. Error: ${fieldErrors.targetDate}`
+    : targetDateTriggerLabel;
 
   return (
     <FeatureScreen
@@ -459,11 +468,7 @@ export function SavingsGoalsScreen() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={
-                  form.targetDate
-                    ? `Target date: ${formatDisplayDate(form.targetDate)}`
-                    : 'Choose target date'
-                }
+                accessibilityLabel={targetDateAccessibilityLabel}
                 accessibilityHint="Opens a calendar"
                 onPress={() => setDatePickerOpen(true)}
                 style={styles.dateButton}
@@ -474,7 +479,12 @@ export function SavingsGoalsScreen() {
                 <ChevronRight size={20} color={colors.textSecondary} />
               </Pressable>
               {fieldErrors.targetDate ? (
-                <Text variant="caption" color={colors.redText} accessibilityRole="alert">
+                <Text
+                  variant="caption"
+                  color={colors.redText}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                >
                   {fieldErrors.targetDate}
                 </Text>
               ) : null}
@@ -596,7 +606,7 @@ export function SavingsGoalsScreen() {
                   )}
                   {progress ? (
                     <>
-                      <ProgressBar percent={progress.percent} />
+                      <ProgressBar percent={progress.percent} label={progress.label} />
                       <Text
                         variant="caption"
                         color={colors.textSecondary}
