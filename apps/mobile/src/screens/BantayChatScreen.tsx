@@ -34,6 +34,7 @@ import {
   normalizeBantayChatMessage,
   type BantayChatActionId,
   type BantayChatCard,
+  type BantayChatNotice,
   type BantayChatSource,
   type BantayChatStepId,
 } from '@davao-bank/shared';
@@ -142,6 +143,7 @@ interface ChatMessage {
   actions?: BantayChatActionId[];
   steps?: BantayChatStepId[];
   cards?: BantayChatCard[];
+  notice?: BantayChatNotice;
   createdAt: number;
   detailExpanded?: boolean;
 }
@@ -490,6 +492,7 @@ export function BantayChatScreen() {
             actions: daily ? [] : response.actions,
             steps: result.steps,
             cards: response.cards,
+            notice: response.notice,
             question: message,
             status: 'sent',
             createdAt: Date.now(),
@@ -498,13 +501,15 @@ export function BantayChatScreen() {
         if (!retryId && draft === message) setDraft('');
         setMinuteRetryAt(null);
         setMinuteRemaining(0);
+        const notice = response.notice;
         if (daily) {
           setLimit('daily');
+          if (notice) announce(`${notice.title}. ${notice.body}`);
           announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
         } else {
           setLimit('none');
           announcedRef.current = null;
-          announce(answer);
+          announce(notice ? `${notice.title}. ${notice.body} ${answer}` : answer);
         }
         return;
       }
@@ -1084,6 +1089,31 @@ export function BantayChatScreen() {
                 resizeMode="contain"
               />
               <View style={[styles.assistantColumn, { maxWidth: assistantMaxWidth }]}>
+                {message.notice ? (
+                  <View
+                    style={styles.noticeBubble}
+                    accessible
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                    accessibilityLabel={`Bank notice: ${message.notice.title}. ${message.notice.body}`}
+                    testID="bantay-chat-incident-notice"
+                  >
+                    <Text
+                      variant="bodyStrong"
+                      color={colors.warning}
+                      maxFontSizeMultiplier={TEXT_SCALE}
+                    >
+                      {message.notice.title}
+                    </Text>
+                    <Text
+                      variant="body"
+                      color={colors.ink}
+                      maxFontSizeMultiplier={TEXT_SCALE}
+                    >
+                      {message.notice.body}
+                    </Text>
+                  </View>
+                ) : null}
                 <View
                   style={styles.assistantBubble}
                   testID="bantay-chat-answer"
@@ -1330,6 +1360,14 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+  },
+  noticeBubble: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    borderRadius: radius.md,
+    backgroundColor: colors.warningLight,
   },
   avatar: {
     width: 24,

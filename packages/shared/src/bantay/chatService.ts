@@ -42,6 +42,7 @@ import {
   type BantayChatSource,
   type BantayChatTopic,
 } from './chatConfig.ts';
+import { bankIncidentNotice, type BantayChatNotice } from './chatNotice.ts';
 import { buildChatMaskedContext, NEUTRAL_CHAT_FACTS } from './chatContext.ts';
 import {
   chatArticleCacheKey,
@@ -159,6 +160,8 @@ export interface BantayChatResponseBody {
   language: BantayChatLanguage;
   /** Work actually used for THIS answer; progress frames never imply attribution. */
   used_steps: BantayChatStep[];
+  /** Server-owned incident notice, rendered above `reply`; never model text. */
+  notice?: BantayChatNotice;
   topic?: BantayChatTopic;
   detail?: string;
   limit_reason?: BantayChatLimitReason;
@@ -222,7 +225,8 @@ function response(
   limitReason?: BantayChatLimitReason,
   language: BantayChatLanguage = 'english',
   usedSteps: readonly BantayChatStep[] = [],
-  topic?: BantayChatTopic
+  topic?: BantayChatTopic,
+  notice?: BantayChatNotice | null
 ): BantayChatResult {
   const body: BantayChatResponseBody = {
     reply,
@@ -237,6 +241,7 @@ function response(
   if (detail) body.detail = detail;
   if (limitReason) body.limit_reason = limitReason;
   if (topic) body.topic = topic;
+  if (notice) body.notice = notice;
   return { status: 200, body };
 }
 
@@ -486,6 +491,18 @@ function articleTopic(id: string): BantayChatTopic {
   if (id === 'freeze-card') return 'card_freeze';
   if (id === 'update-details') return 'update_details';
   if (id === 'safety-tips') return 'safety';
+  if (
+    id === 'bank-hacked' ||
+    id === 'money-safe' ||
+    id === 'stop-scammers' ||
+    id === 'transfers-paused' ||
+    id === 'never-move-money' ||
+    id === 'protective-freeze' ||
+    id === 'no-guarantee' ||
+    id === 'play-money'
+  ) {
+    return 'safety';
+  }
   return 'unknown';
 }
 
@@ -655,6 +672,23 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     return !saved.error;
   };
 
+  // Stage 8Z: read status only when a response is being finished, so auth,
+  // session, quota/kill-switch and any reservation gate have already passed.
+  // The RPC is caller-scoped, read-only and takes no user-supplied parameter.
+  // It never enters the provider payload; unavailable/failed status is inactive.
+  let incidentStatusPromise: Promise<boolean> | null = null;
+  const readIncidentStatus = (): Promise<boolean> => {
+    incidentStatusPromise ??= (async () => {
+      try {
+        const status = await deps.caller.rpc('get_bank_status');
+        return !status.error && isRecord(status.data) && status.data.active === true;
+      } catch {
+        return false;
+      }
+    })();
+    return incidentStatusPromise;
+  };
+
   const finish = async (
     reply: string,
     actions: BantayChatActionId[],
@@ -666,6 +700,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     topic?: BantayChatTopic,
     limitReason?: BantayChatLimitReason
   ): Promise<BantayChatResult> => {
+    const incidentActive = await readIncidentStatus();
     await log({
       function: 'bantay-chat',
       request_id: requestId(startedMs),
@@ -690,7 +725,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       limitReason,
       answerLanguage,
       usedSteps,
-      topic
+      topic,
+      incidentActive ? bankIncidentNotice(answerLanguage) : null
     );
   };
 
@@ -830,7 +866,8 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
     const cached = cache.get(key);
     const reply = cached ?? chatArticleText(article, answerLanguage, cardPresent);
     if (!cached) cache.set(key, reply);
-    const actions: BantayChatActionId[] = article.action ? [article.action] : [];
+    const actions: BantayChatActionId[] =
+      typeof article.action === 'string' ? [article.action] : [];
     const topic = articleTopic(article.id);
     // A paired server-built card is the primary answer; the article only supplies
     // its caption. This keeps "Your account data" attribution truthful.

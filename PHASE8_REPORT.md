@@ -852,3 +852,48 @@ An earlier PGlite run failed one check because `SELECT INTO` nulled `coalesce()`
 - NOT VERIFIED — real Gemini calls, real provider failures, hosted counters, RLS proof, live SSE and live cards. All model calls in this work were mocked; no hosted query/write or `.env` read was made.
 - NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and security/AI/UI reviewer sign-off.
 - NOT VERIFIED — earlier fallback-fix redeploy/log proof remains owed by captain. No push and no PR were made.
+
+## Phase 8 · Stage 8Z — Bantay trust answers
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `17d4022 Phase 8 · Fix — chat quota counts only AI answers`. Commit: this commit, `Phase 8 · Stage 8Z — Bantay trust answers`. Source copy: `git show phase-8-bantay-chat-design:docs/specs/phase-8-bantay-trust-content.md` (`fd49388`).
+
+### What changed
+
+- Added the eight approved trust article specs `12-bank-hacked.md` through `19-play-money.md` under `docs/specs/bantay-help/`, then compiled them into `BANTAY_CHAT_ARTICLES`. Every article is version 1, has intents in English, Filipino and Cebuano, has no card, and keeps the exact approved lead/detail strings. `open_bantay` is attached only to `never-move-money` and `protective-freeze`; the other six use `[]`.
+- Added `packages/shared/src/bantay/chatNotice.ts`: frozen `notice: { title, body, language }` copy from spec §2.1 for all three languages, with a strict normalizer that drops any changed or invented notice.
+- `chatService.ts` now calls the caller-scoped, read-only `get_bank_status()` RPC once, lazily, from `finish()`. That is after message validation, auth, session, quota/kill-switch and any reservation gate. Error, missing/non-object data, thrown RPCs and `active !== true` all fail closed: no notice. `active === true` adds the server-owned notice in the final answer language, never appends it to `reply`, and never changes `source`, `used_steps`, `actions`, `detail`, cards or quota.
+- `chat.ts` carries the optional `notice` through client normalization; `normalizeBantayChatNotice` canonicalises it to the frozen strings, so spoofed or partial notice data is dropped. The strict model parser still rejects a model-supplied `notice` key into the fixed fallback, and the frozen provider prompt contains no incident instructions.
+- `BantayChatScreen.tsx` renders the notice above the answer with `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, a `bantay-chat-incident-notice` test id, and announces the notice before the answer. Daily-limit answers keep the notice too, with the notice announced before the limit copy.
+- Added `bantay_chat_trust.test.ts` for all three-language word ceilings, anti-scam copy, article actions, auth gating, caller-scoped/no-parameter status read, active/inactive/error/unavailable notice states, unchanged KB answers for the four incident topics, no incident copy in the provider payload, strict model rejection and client canonicalisation. Updated the eval helper so the status RPC is logged once and its three no-lookup cases expect exactly that read. Added two RNTL cases for notice order/announcement and for notice above a daily-limit answer.
+- No migration, dependency, prompt file, money-engine code, applied migration or `supabase/functions` file was changed. `git diff 8886b32 -- supabase/functions | wc -c` produced `0`.
+
+### Real command output
+
+```text
+npm run typecheck          EXIT=0
+npm run lint               EXIT=0  ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check       EXIT=0  All matched files use Prettier code style!
+npx jest --runInBand       EXIT=0  Test Suites: 90 passed, 90 total
+                                   Tests:       917 passed, 917 total
+npm run test:db            EXIT=0  640 passed, 0 failed
+npm run check:copy         EXIT=0  PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+git diff 8886b32 -- supabase/functions | wc -c = 0
+```
+
+Focused rerun during development:
+
+```text
+Test Suites: 6 passed, 6 total
+Tests:       157 passed, 157 total
+Snapshots:   0 total
+Ran all test suites matching packages/shared/src/__tests__/bantay_chat_trust.test.ts|packages/shared/src/__tests__/bantay_chat_eval.test.ts|packages/shared/src/__tests__/bantay_chat_service.test.ts|packages/shared/src/__tests__/bantay_chat_helpers.test.ts|packages/shared/src/__tests__/bantay_chat_client.test.ts|apps/mobile/src/__tests__/bantay_chat_screen.test.tsx in 2 projects.
+```
+
+The 71 lint warnings are pre-existing (0 errors, none introduced by this stage). The earlier targeted run caught two test-harness issues: the eval wrapper double-logged the new status RPC, and the mobile assertion looked at the first announcement (the writing step) instead of the answer-time announcement. Both were fixed in tests; no product guard or skip was weakened.
+
+### NOT VERIFIED — Stage 8Z
+
+- NOT VERIFIED — no hosted query, write, config change, deploy or `.env` read. The live `get_bank_status()` RPC, admin incident control and real bank-wide money-pause enforcement are a separate captain-approved backend change; this stage only codes against that contract with mocks.
+- NOT VERIFIED — real Gemini behaviour, live SSE/cards, hosted quota, RLS proof and incident notice against a hosted active status. All model and status calls were mocked.
+- NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and the incident alert rendering on a real device.
+- NOT VERIFIED — security, AI and UX reviewer sign-off. No push and no PR were made.

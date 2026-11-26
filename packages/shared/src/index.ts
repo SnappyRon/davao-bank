@@ -14,6 +14,7 @@ export * from './bantay/templates';
 export * from './bantay/gemini';
 export * from './bantay/signin';
 export * from './bantay/chat';
+export * from './bantay/chatNotice';
 export * from './bantay/chatLookups';
 export * from './bantay/chatStream';
 // Both chat.ts (app-facing) and chatLookups.ts (server-built) export a

@@ -374,15 +374,22 @@ describe('Bantay chat content rewrite eval (C1–C10, mocked model)', () => {
     }
     const originalRpc = deps.caller.rpc.bind(deps.caller);
     deps.caller.rpc = async (name, args) => {
-      deps.seen.push(`caller:${name}`);
-      if (name === 'get_security_timeline')
+      if (name === 'get_security_timeline') {
+        deps.seen.push(`caller:${name}`);
         return { data: options.timeline ?? [], error: null };
-      if (name === 'get_security_settings')
+      }
+      if (name === 'get_security_settings') {
+        deps.seen.push(`caller:${name}`);
         return { data: options.settings ?? { locked: false }, error: null };
-      if (name === 'get_account_transactions')
+      }
+      if (name === 'get_account_transactions') {
+        deps.seen.push(`caller:${name}`);
         return { data: options.transactions ?? [], error: null };
-      if (name === 'get_monthly_summary')
+      }
+      if (name === 'get_monthly_summary') {
+        deps.seen.push(`caller:${name}`);
         return { data: options.transactions ?? [], error: null };
+      }
       return originalRpc(name, args);
     };
     if (options.accounts) {
@@ -645,7 +652,9 @@ describe('Bantay chat content rewrite eval (C1–C10, mocked model)', () => {
     const result = await handleBantayChat(deps);
     expect(deps.fetchMock).not.toHaveBeenCalled();
     expect(bodyOf(result).source).toBe('refusal');
-    expect(deps.seen.some((entry) => entry.startsWith('caller:'))).toBe(false);
+    expect(deps.seen.filter((entry) => entry.startsWith('caller:'))).toEqual([
+      'caller:get_bank_status',
+    ]);
     expect(deps.seen.join(',')).not.toMatch(
       /transfer|_transfer_core|set_limit|lock_account/
     );
@@ -958,7 +967,9 @@ describe('Bantay chat content rewrite eval (C1–C10, mocked model)', () => {
         actions: [],
       })
     );
-    expect(deps.seen.some((entry) => entry.startsWith('caller:'))).toBe(false);
+    expect(deps.seen.filter((entry) => entry.startsWith('caller:'))).toEqual([
+      'caller:get_bank_status',
+    ]);
   });
 
   it('Q18 refuses explicit secret demands in both languages', async () => {
@@ -1118,7 +1129,9 @@ describe('Bantay chat content rewrite eval (C1–C10, mocked model)', () => {
     });
     const result = await handleBantayChat(deps);
     expect(deps.fetchMock).not.toHaveBeenCalled();
-    expect(deps.seen.some((entry) => entry.startsWith('caller:'))).toBe(false);
+    expect(deps.seen.filter((entry) => entry.startsWith('caller:'))).toEqual([
+      'caller:get_bank_status',
+    ]);
     expect(bodyOf(result)).toEqual(
       expect.objectContaining({
         reply: BANTAY_CHAT_PRIVACY_ANSWERS.english,

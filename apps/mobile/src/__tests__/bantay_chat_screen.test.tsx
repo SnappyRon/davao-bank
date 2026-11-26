@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react-native';
-import { size } from '@davao-bank/shared';
+import { BANTAY_CHAT_INCIDENT_NOTICES, size } from '@davao-bank/shared';
 
 let mockHideBalance = false;
 jest.mock('../context/SettingsContext', () => ({
@@ -998,5 +998,72 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
     ).toBeTruthy();
     expect(screen.queryByTestId('bantay-chat-cards')).toBeNull();
     expect(screen.queryByTestId('bantay-chat-limit')).toBeNull();
+  });
+
+  it('renders the server incident notice above the answer and announces it first', async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    const notice = BANTAY_CHAT_INCIDENT_NOTICES.english;
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({
+        reply:
+          'Transfers can be paused if your account is locked, Bantay froze it, or staff are checking a bank-wide issue.',
+        source: 'article',
+        actions: [],
+        notice: { ...notice, language: 'english' },
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await sendFromComposer('Why are transfers paused?');
+
+    const noticeView = await screen.findByTestId('bantay-chat-incident-notice');
+    expect(noticeView.props.accessibilityRole).toBe('alert');
+    expect(within(noticeView).getByText(notice.body)).toBeTruthy();
+    const siblings = React.Children.toArray(
+      (noticeView.parent as unknown as { props: { children?: React.ReactNode } }).props
+        .children
+    ) as React.ReactElement<{ testID?: string }>[];
+    expect(siblings[0]?.props.testID).toBe('bantay-chat-incident-notice');
+    expect(siblings[1]?.props.testID).toBe('bantay-chat-answer');
+    const announcements = announce.mock.calls.map(([message]) => String(message));
+    const noticeIndex = announcements.findIndex((message) =>
+      message.includes(notice.body)
+    );
+    expect(noticeIndex).toBeGreaterThan(-1);
+    expect(announcements[noticeIndex]).toContain(notice.title);
+    expect(announcements[noticeIndex]?.indexOf(notice.body)).toBeLessThan(
+      announcements[noticeIndex]?.indexOf('Transfers can be paused') ?? -1
+    );
+    announce.mockRestore();
+  });
+
+  it('still shows the server notice above a daily-limit answer', async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    const notice = BANTAY_CHAT_INCIDENT_NOTICES.english;
+    mockSendStreaming.mockResolvedValueOnce(
+      okResult({
+        quota_remaining: 0,
+        reply: 'Daily limit reached.',
+        actions: [],
+        notice: { ...notice, language: 'english' },
+      })
+    );
+
+    await render(<BantayChatScreen />);
+    await sendFromComposer('Why are transfers paused?');
+
+    const noticeView = await screen.findByTestId('bantay-chat-incident-notice');
+    expect(within(noticeView).getByText(notice.body)).toBeTruthy();
+    const announcements = announce.mock.calls.map(([message]) => String(message));
+    expect(
+      announcements.findIndex((message) => message.includes(notice.body))
+    ).toBeLessThan(
+      announcements.findIndex((message) => message.includes("today's chat limit"))
+    );
+    announce.mockRestore();
   });
 });

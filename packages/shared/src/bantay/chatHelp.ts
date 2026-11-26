@@ -19,7 +19,7 @@ export interface ChatHelpArticle {
   version: number;
   title: string;
   intents: readonly string[];
-  action: BantayChatActionId;
+  action: BantayChatActionId | readonly [];
   text: string;
   /** Server-built leads in each supported reply language (quality fixes §2.5). */
   filipino?: string;
@@ -285,6 +285,191 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
     taglish: 'Ayaw ipaambit ang password, code, o card number bisan kang kinsa.',
     detailTaglish:
       'Susiha ang bag-ong device sa Bantay ug pilia ang It was me o Not me. I-on ang two-step verification. Sa dili pa mo-confirm, susiha ang upat ka digit sa payee. Ang Bantay dili mangayo og code sa chat.',
+  },
+  {
+    id: 'bank-hacked',
+    version: 1,
+    title: 'What happens if the bank is hacked?',
+    intents: [
+      'what happens if the bank is hacked',
+      'bank hacked',
+      'did the bank get hacked',
+      'na-hack ba ang bangko',
+      'unsay mahitabo kon ma-hack ang bank',
+    ],
+    action: [],
+    text: 'Bantay checks for unusual activity and can pause outgoing money while staff review it.',
+    filipino:
+      'Naghahanap ang Bantay ng hindi pangkaraniwang aktibidad at maaaring ihinto ang paglabas ng pera habang sinusuri ito ng staff.',
+    cebuano:
+      'Nangita ang Bantay og dili kasagaran nga kalihokan ug mahunong ang paggula sa kwarta samtang gisusi kini sa staff.',
+    detail:
+      'Davao Bank is a capstone app with play money, not a real bank account. There is no deposit insurance. Bantay never asks you to move money.',
+    detailFilipino:
+      'Ang Davao Bank ay isang capstone app na may play money, hindi tunay na account sa bangko. Walang deposit insurance. Hindi hinihingi ng Bantay ang paglipat ng pera.',
+    detailCebuano:
+      'Ang Davao Bank usa ka capstone app nga may play money, dili tinuod nga bank account. Walay deposit insurance. Dili hangyoon sa Bantay ang pagbalhin og kwarta.',
+  },
+  {
+    id: 'money-safe',
+    version: 1,
+    title: 'Is my money safe?',
+    intents: [
+      'is my money safe',
+      'is my money secure',
+      'ligtas ba ang pera ko',
+      'luwas ba ang kwarta nako',
+    ],
+    action: [],
+    text: 'Bantay adds checks, but no app can promise your money is always safe.',
+    filipino:
+      'Nagdadagdag ng mga pagsusuri ang Bantay, pero walang app ang makapangakong ligtas palagi ang pera mo.',
+    cebuano:
+      'Daghang pagsusi ang gidugang sa Bantay, apan walay app ang makasaad nga luwas kanunay ang imong kwarta.',
+    detail:
+      'Davao Bank is a capstone app with play money, not a real bank account. Keep two-step verification on and never share a code.',
+    detailFilipino:
+      'Ang Davao Bank ay isang capstone app na may play money, hindi tunay na account sa bangko. Panatilihin ang two-step verification at huwag ibahagi ang code.',
+    detailCebuano:
+      'Ang Davao Bank usa ka capstone app nga may play money, dili tinuod nga bank account. Ipadayon ang two-step verification ug ayaw ipaambit ang code.',
+  },
+  {
+    id: 'stop-scammers',
+    version: 1,
+    title: 'How does Bantay stop scammers?',
+    intents: [
+      'how does bantay stop scammers',
+      'does bantay stop fraud',
+      'paano humihinto ang bantay sa scammer',
+      'unsaon pagpugong sa Bantay sa mga scammer',
+    ],
+    action: [],
+    text: 'Bantay checks sign-ins and payments, then asks you to confirm anything unusual.',
+    filipino:
+      'Sinusuri ng Bantay ang pag-sign in at mga bayaran, at hinihiling ang kumpirmasyon para sa hindi pangkaraniwang aktibidad.',
+    cebuano:
+      'Gisusi sa Bantay ang pag-sign in ug mga bayad, ug mangayo og kumpirmasyon sa dili kasagaran nga kalihokan.',
+    detail:
+      'It can freeze outgoing money when signs point to a scam. It cannot promise to catch every attempt. Davao Bank will never ask you to move money to stay safe.',
+    detailFilipino:
+      'Maaaring i-freeze ng Bantay ang paglabas ng pera kapag may palatandaan ng scam. Hindi nito maipangakong mahuhuli ang lahat. Hindi hihilingin ng Davao Bank ang paglipat ng pera.',
+    detailCebuano:
+      'Mahimo hunongon sa Bantay ang paggula sa kwarta kon adunay timailhan sa scam. Dili kini makasaad nga madakpan ang tanan. Dili hangyoon sa Davao Bank ang pagbalhin og kwarta.',
+  },
+  {
+    id: 'transfers-paused',
+    version: 1,
+    title: 'Why are transfers paused?',
+    intents: [
+      'why are transfers paused',
+      'money is paused',
+      'bakit naka-pause ang transfer',
+      'ngano gipause ang transfer',
+    ],
+    action: [],
+    text: 'Transfers can be paused if your account is locked, Bantay froze it, or staff are checking a bank-wide issue.',
+    filipino:
+      'Maaaring i-pause ang transfer kung naka-lock ang account mo, i-freeze ito ng Bantay, o may pagsusuri sa buong bangko.',
+    cebuano:
+      'Mahimong i-pause ang transfer kon naka-lock ang imong account, gifreeze kini sa Bantay, o adunay pagsusi sa tibuok bank.',
+    detail:
+      'A bank-wide pause affects everyone; a freeze is for your account only. Your balance stays the same. Bantay never asks you to move money.',
+    detailFilipino:
+      'Ang pause sa buong bangko ay para sa lahat; ang freeze ay para lang sa account mo. Hindi nagbabago ang balance mo. Hindi hinihingi ng Bantay ang paglipat ng pera.',
+    detailCebuano:
+      'Ang pause sa tibuok bank para sa tanan; ang freeze para lang sa imong account. Wala mausab ang imong balance. Dili hangyoon sa Bantay ang pagbalhin og kwarta.',
+  },
+  {
+    id: 'never-move-money',
+    version: 1,
+    title: 'Will Bantay ask me to move money?',
+    intents: [
+      'will bantay ask me to move money',
+      'does the bank ask me to transfer',
+      'hihingi ba ang bantay ng pera',
+      'mangayo ba si Bantay og kwarta',
+    ],
+    action: 'open_bantay',
+    text: 'No. Bantay never asks you to move money, even to keep it safe.',
+    filipino:
+      'Hindi. Hindi hinihiling ng Bantay ang paglipat ng pera, kahit para daw protektahan ito.',
+    cebuano:
+      'Dili. Dili hangyoon sa Bantay ang pagbalhin og kwarta, bisag alang sa kaluwasan.',
+    detail:
+      'Anyone who tells you to transfer money to a safe account is scamming you. Davao Bank will never ask for a code, password or transfer. Check Bantay instead.',
+    detailFilipino:
+      'Sinuman ang nagsasabing ilipat ang pera sa ligtas na account ay nanloloko. Hindi hihingi ang Davao Bank ng code, password o transfer. Sa Bantay ka mag-check.',
+    detailCebuano:
+      'Bisan kinsa nga moingon ibalhin ang kwarta sa luwas nga account nagpanglimbong. Dili mangayo ang Davao Bank og code, password o transfer. Sa Bantay ka mag-check.',
+  },
+  {
+    id: 'protective-freeze',
+    version: 1,
+    title: 'What is a protective freeze?',
+    intents: [
+      'what is a protective freeze',
+      'why did bantay freeze my account',
+      'ano ang protective freeze',
+      'unsa ang protective freeze',
+    ],
+    action: 'open_bantay',
+    text: 'A protective freeze stops outgoing money when Bantay sees several worrying signs together.',
+    filipino:
+      'Ang protective freeze ay humihinto sa paglabas ng pera kapag nakita ng Bantay ang ilang palatandaan nang magkasama.',
+    cebuano:
+      'Ang protective freeze mohunong sa paggula sa kwarta kon makita sa Bantay ang daghang timailhan nga magkauban.',
+    detail:
+      "You can still sign in and see what happened. Nothing is deleted and no money is moved. Confirm it's me in Bantay if it was you.",
+    detailFilipino:
+      "Makaka-sign in ka pa rin at makikita ang nangyari. Walang binubura at walang gumalaw na pera. Piliin ang Confirm it's me sa Bantay kung ikaw iyon.",
+    detailCebuano:
+      "Maka-sign in ka gihapon ug makita ang nahitabo. Walay mapapas ug walay molihok nga kwarta. Pilia ang Confirm it's me sa Bantay kon ikaw kana.",
+  },
+  {
+    id: 'no-guarantee',
+    version: 1,
+    title: "Can Bantay guarantee I won't be scammed?",
+    intents: [
+      'can bantay guarantee i wont be scammed',
+      'are you guaranteed to stop fraud',
+      'ginagarantiya ba ng bantay',
+      'makasaad ba si Bantay',
+    ],
+    action: [],
+    text: 'No app can promise that. Bantay adds checks, but you still need to check payees and codes.',
+    filipino:
+      'Walang app ang makapangako niyan. Nagdadagdag ng pagsusuri ang Bantay, pero kailangan mo pa ring suriin ang payee at code.',
+    cebuano:
+      'Walay app ang makasaad niana. Daghang pagsusi ang gidugang sa Bantay, apan kinahanglan gihapon nimong susihon ang payee ug code.',
+    detail:
+      'Bantay can pause a suspicious payment or freeze outgoing money. It cannot undo a payment you confirmed. Davao Bank is a capstone app with play money.',
+    detailFilipino:
+      'Maaaring i-pause ng Bantay ang kahina-hinalang bayaran o i-freeze ang paglabas ng pera. Hindi nito mababalik ang bayarang kinumpirma mo. Ang Davao Bank ay capstone app na may play money.',
+    detailCebuano:
+      'Mahimo hunongon sa Bantay ang kadudahang bayad o i-freeze ang paggula sa kwarta. Dili niini mabalik ang bayad nga imong gikompirma. Ang Davao Bank usa ka capstone app nga may play money.',
+  },
+  {
+    id: 'play-money',
+    version: 1,
+    title: 'Is my money insured by PDIC?',
+    intents: [
+      'is my money insured by pdic',
+      'is davao bank insured',
+      'may deposit insurance ba',
+      'aduna bay deposit insurance',
+    ],
+    action: [],
+    text: 'No. Davao Bank is an academic capstone app using play money, not a real bank account.',
+    filipino:
+      'Hindi. Ang Davao Bank ay isang academic capstone app na may play money, hindi tunay na bank account.',
+    cebuano:
+      'Dili. Ang Davao Bank usa ka academic capstone app nga may play money, dili tinuod nga bank account.',
+    detail:
+      'There is no deposit insurance, PDIC coverage, real settlement or cash value. Balances and payments are for demonstration only. Bantay never asks you to move money.',
+    detailFilipino:
+      'Walang deposit insurance, PDIC coverage, tunay na settlement o cash value. Ang mga balance at bayaran ay para sa demonstration lang. Hindi hinihingi ng Bantay ang paglipat ng pera.',
+    detailCebuano:
+      'Walay deposit insurance, PDIC coverage, tinuod nga settlement o cash value. Ang mga balance ug bayad alang sa demonstration lang. Dili hangyoon sa Bantay ang pagbalhin og kwarta.',
   },
 ];
 

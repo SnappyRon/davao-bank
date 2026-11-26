@@ -7,6 +7,8 @@
  * sends a message plus the server-issued session id.
  */
 
+import { normalizeBantayChatNotice, type BantayChatNotice } from './chatNotice';
+
 /** Kept local so this file stays both Deno-loadable and React Native-loadable. */
 export type BantayChatLanguage = 'english' | 'filipino' | 'cebuano';
 export type BantayChatSource =
@@ -95,6 +97,8 @@ export interface BantayChatResponse {
   used_steps?: readonly BantayChatStepId[];
   /** Absent when the server ran no account lookups. */
   cards?: BantayChatCard[];
+  /** Server-owned incident notice; rendered above `reply`, never generated here. */
+  notice?: BantayChatNotice;
 }
 
 export type BantayChatResult =
@@ -386,6 +390,7 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
   const cards = normalizeCards(value.cards);
   const detail = isSafeText(value.detail, 500) ? value.detail.trim() : undefined;
   const language = isBantayChatLanguage(value.language) ? value.language : undefined;
+  const notice = normalizeBantayChatNotice(value.notice);
   // Only allow-listed step ids survive, once each, in the order sent by the server.
   const usedSteps: BantayChatStepId[] | undefined = Array.isArray(value.used_steps)
     ? Array.from(new Set(value.used_steps.filter(isStepId)))
@@ -400,6 +405,7 @@ export function normalizeBantayChatResponse(raw: unknown): BantayChatResponse | 
     ...(language ? { language } : {}),
     ...(usedSteps ? { used_steps: usedSteps } : {}),
     ...(cards.length ? { cards } : {}),
+    ...(notice ? { notice } : {}),
   };
 }
 
