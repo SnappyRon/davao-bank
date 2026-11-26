@@ -108,7 +108,7 @@ export function formatFXAmount(minor: number, currency: string): string {
  */
 export function formatFXChange(change: number, percent: number): string {
   const sign = change > 0 ? '+' : change < 0 ? '−' : '±';
-  const absChange = Math.abs(change).toFixed(4);
+  const absChange = Math.abs(change).toFixed(2);
   const absPercent = Math.abs(percent).toFixed(2);
   return `${sign}${absChange} (${sign}${absPercent}%)`;
 }

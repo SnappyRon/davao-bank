@@ -4,12 +4,11 @@ import { TrendingUp, TrendingDown, Globe } from 'lucide-react-native';
 import {
   colors,
   radius,
+  size,
   spacing,
   type FXPair,
   type FXPeriod,
   type FXSummary,
-  formatFXRate,
-  formatFXChange,
   typography,
 } from '@davao-bank/shared';
 import { Text } from '../../components/Text';
@@ -19,6 +18,28 @@ import { EmptyState } from '../../components/EmptyState';
 import { Pressable } from '../../components/Pressable';
 import { MASCOT_EMPTY } from '../../assets/illustrations';
 import type { ChartPoint } from './FXRatesChart';
+
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatFriendlyChartDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, , month, day] = match;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${Number(day)}`;
+}
 
 export const PAIR_OPTIONS: { pair: FXPair; base: string; label: string }[] = [
   { pair: 'USD/PHP', base: 'USD', label: 'USD / PHP' },
@@ -74,7 +95,7 @@ export function FXRatesHero({
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={item.label}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text
                 variant="label"
@@ -101,20 +122,27 @@ export function FXRatesHero({
         </View>
       ) : summary ? (
         <View style={styles.rateHero}>
-          <Text variant="caption" color={colors.textSecondary}>
-            {pairLabel} Indicative Rate
+          <Text
+            variant="caption"
+            color={colors.textSecondary}
+            maxFontSizeMultiplier={1.4}
+          >
+            {pairLabel.replace(' / ', '/')} rate
           </Text>
           <View style={styles.rateRow}>
             <Text variant="amount" color={colors.ink} tabularNums>
               ₱
-              {formatFXRate(
-                activePoint ? activePoint.rate : summary.latestRate,
-                baseCurrency
+              {Number(activePoint ? activePoint.rate : summary.latestRate).toLocaleString(
+                'en-PH',
+                {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }
               )}
             </Text>
             {summary.direction !== 'flat' && (
               <Badge
-                label={formatFXChange(summary.changeValue, summary.changePercent)}
+                label={`${summary.changeValue > 0 ? '+' : summary.changeValue < 0 ? '−' : '±'}${Math.abs(summary.changeValue).toFixed(2)} (${summary.changeValue > 0 ? '+' : summary.changeValue < 0 ? '−' : '±'}${Math.abs(summary.changePercent).toFixed(2)}%)`}
                 variant={summary.direction === 'up' ? 'success' : 'danger'}
                 icon={
                   summary.direction === 'up' ? (
@@ -128,10 +156,10 @@ export function FXRatesHero({
             )}
           </View>
 
-          <Text variant="caption" color={colors.textMuted}>
+          <Text variant="caption" color={colors.textMuted} maxFontSizeMultiplier={1.4}>
             {activePoint
-              ? `Selected: ${activePoint.date}`
-              : `Reference rate date: ${summary.rateDate}`}
+              ? formatFriendlyChartDate(activePoint.date)
+              : formatFriendlyChartDate(summary.rateDate)}
           </Text>
         </View>
       ) : (
@@ -161,7 +189,7 @@ export function FXRatesHero({
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={item.label}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text
                 variant="label"
@@ -180,7 +208,12 @@ export function FXRatesHero({
       </View>
 
       <View style={styles.intradayRow}>
-        <Text variant="caption" color={colors.textMuted} style={styles.intradayNote}>
+        <Text
+          variant="caption"
+          color={colors.textMuted}
+          style={styles.intradayNote}
+          maxFontSizeMultiplier={1.4}
+        >
           Daily rates only.
         </Text>
       </View>
@@ -196,6 +229,7 @@ const styles = StyleSheet.create({
   },
   pairChip: {
     flex: 1,
+    minHeight: size.touch,
     paddingVertical: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -228,8 +262,10 @@ const styles = StyleSheet.create({
   },
   periodChip: {
     flex: 1,
+    minHeight: size.touch,
     paddingVertical: spacing.xs,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
   },
