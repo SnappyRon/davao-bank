@@ -3,7 +3,6 @@ import { RefreshControl, StyleSheet, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  AlertCircle,
   CreditCard as CreditCardIcon,
   Receipt,
   Snowflake,
@@ -48,6 +47,7 @@ export const APPLE_WALLET_COPY =
   "Apple Pay isn't available yet. It will only work once Davao Bank is a licensed card issuer approved by Apple and the card networks. Davao Bank is a simulated academic prototype, so no real card is added to your Wallet.";
 export const CARD_SIMULATION_COPY =
   'Simulation — virtual card. Payments use play money and a demo biller; no credit is extended.';
+export const CARDS_EMPTY_COPY = 'Your cards will appear here.';
 
 const TEXT_MAX_SCALE = 1.4;
 const SKELETON_COUNT = 3;
@@ -136,6 +136,7 @@ export function CardsScreen() {
   const debitCard = cards?.debit_cards?.[0] ?? null;
   const creditCard = cards?.credit_card ?? null;
   const statementTarget = statement && creditCard ? { statement, creditCard } : null;
+  const cardsEmpty = !cards || (!debitCard && !creditCard);
 
   return (
     <FeatureScreen
@@ -171,20 +172,30 @@ export function CardsScreen() {
         ) : null}
 
         {!loading && error ? (
-          <Card style={styles.errorCard}>
-            <AlertCircle size={LIST_ICON_SIZE} color={colors.redText} />
-            <Text variant="bodyStrong" color={colors.redText} accessibilityRole="alert">
-              {error}
-            </Text>
-            <Button
-              title="Try again"
-              onPress={() => void loadCards()}
-              variant="secondary"
+          <View testID="cards-unavailable" style={styles.errorCard}>
+            <EmptyState
+              title={CARDS_EMPTY_COPY}
+              icon={<CreditCardIcon size={32} color={colors.textMuted} />}
+              actionTitle="Try again"
+              onAction={() => void loadCards()}
+              scrollable={false}
             />
-          </Card>
+          </View>
         ) : null}
 
-        {!loading && !error && cards ? (
+        {!loading && !error && cardsEmpty ? (
+          <View testID="cards-empty" style={styles.errorCard}>
+            <EmptyState
+              title={CARDS_EMPTY_COPY}
+              icon={<CreditCardIcon size={32} color={colors.textMuted} />}
+              actionTitle="Try again"
+              onAction={() => void loadCards()}
+              scrollable={false}
+            />
+          </View>
+        ) : null}
+
+        {!loading && !error && !cardsEmpty && cards ? (
           <>
             {debitCard ? (
               <View testID="debit-card-summary">

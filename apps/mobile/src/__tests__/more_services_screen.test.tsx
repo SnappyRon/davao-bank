@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import {
   fetchAccountBalances,
   fetchHealthCheck,
+  fetchMyCards,
   fetchTransactionHistory,
   fetchUserProfile,
   size,
@@ -110,6 +111,7 @@ jest.mock('@davao-bank/shared', () => {
     fetchAccountBalances: jest.fn(),
     fetchTransactionHistory: jest.fn(),
     fetchHealthCheck: jest.fn(),
+    fetchMyCards: jest.fn(),
   };
 });
 
@@ -161,6 +163,10 @@ describe('Phase 9 · Stage 9A — More services hub', () => {
     });
     jest.mocked(fetchTransactionHistory).mockResolvedValue({ data: [], error: null });
     jest.mocked(fetchHealthCheck).mockResolvedValue({ data: null, error: null });
+    jest.mocked(fetchMyCards).mockResolvedValue({
+      data: { debit_cards: [], credit_card: null, statements: [] },
+      error: null,
+    } as never);
   });
 
   describe('MoreServicesScreen sections and gating', () => {
@@ -169,9 +175,10 @@ describe('Phase 9 · Stage 9A — More services hub', () => {
 
       for (const heading of [
         'More services',
+        'Cards',
         'Money tools',
         'Requests & appointments',
-        'Cards & credit',
+        'Calculators',
         'Learn',
       ]) {
         expect(screen.getByRole('header', { name: heading })).toBeTruthy();
@@ -186,6 +193,24 @@ describe('Phase 9 · Stage 9A — More services hub', () => {
           expect(screen.getByText(item.title).props.maxFontSizeMultiplier).toBe(1.4);
         }
       }
+    });
+
+    it('puts My cards first in its own Cards section', async () => {
+      await render(<MoreServicesScreen />);
+
+      expect(MORE_SERVICE_SECTIONS[0]).toEqual(
+        expect.objectContaining({ id: 'cards', title: 'Cards' })
+      );
+      expect(screen.getByRole('header', { name: 'Cards' })).toBeTruthy();
+
+      const row = screen.getByTestId('more-service-row-credit_card');
+      expect(within(row).getByText('My cards')).toBeTruthy();
+      expect(
+        within(row).getByText('Debit and credit cards, freeze, limits and Apple Wallet.')
+      ).toBeTruthy();
+
+      await fireEvent.press(row);
+      expect(mockNavigate).toHaveBeenCalledWith('Cards', undefined);
     });
 
     it('opens FXRates in convert mode when FX converter is pressed', async () => {
@@ -248,7 +273,7 @@ describe('Phase 9 · Stage 9A — More services hub', () => {
       await fireEvent.press(screen.getByRole('button', { name: /^Branch appointments/ }));
       expect(mockNavigate).toHaveBeenLastCalledWith('BranchAppointments', undefined);
 
-      await fireEvent.press(screen.getByRole('button', { name: /^Credit card/ }));
+      await fireEvent.press(screen.getByRole('button', { name: /^My cards/ }));
       expect(mockNavigate).toHaveBeenLastCalledWith('Cards', undefined);
 
       await fireEvent.press(

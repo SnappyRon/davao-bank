@@ -129,6 +129,7 @@ import {
   APPLE_WALLET_COPY,
   CardsScreen,
   CARD_SIMULATION_COPY,
+  CARDS_EMPTY_COPY,
 } from '../screens/CardsScreen';
 import { CardDetailScreen } from '../screens/CardDetailScreen';
 import { CardStatementScreen } from '../screens/CardStatementScreen';
@@ -252,6 +253,34 @@ describe('Phase 9 · Stage 9I — Cards screens', () => {
       screen.getByText('Card merchant payment · Durian City Bakery (demo)')
     ).toBeTruthy();
     expect(screen.getByText('DB-8F04-3910')).toBeTruthy();
+  });
+
+  it('shows friendly copy and Try again without raw errors when the backend fails', async () => {
+    mockFetchMyCards.mockResolvedValueOnce({
+      data: null,
+      error: 'permission denied for function get_my_cards',
+    });
+
+    await render(<CardsScreen />);
+
+    expect(await screen.findByText(CARDS_EMPTY_COPY)).toBeTruthy();
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mockFetchMyCards).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the same empty state when the backend returns no cards', async () => {
+    mockFetchMyCards.mockResolvedValueOnce({
+      data: { debit_cards: [], credit_card: null, statements: [] },
+      error: null,
+    });
+
+    await render(<CardsScreen />);
+
+    expect(await screen.findByText(CARDS_EMPTY_COPY)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('opens the exact Apple Wallet disclaimer without PassKit or logo assets', async () => {

@@ -29,6 +29,22 @@
 - **Last commit:** `Phase 8 · Fix — Bantay chat layout` (this commit).
 - **Blockers:** none locally. Device/VoiceOver/Maestro and live Edge Function NOT VERIFIED.
 - **Real checks:** `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)` (all pre-existing); `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 84 passed, 84 total` / `Tests: 736 passed, 736 total`; `npm run check:copy` `PASS Copy audit clean across 193 files (18 justified allowlist match(es)).`
+- **Active phase:** Phase 9 · Fix — make My cards easy to find, branch `phase-9-cards-ui` / worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`. Fast-forwarded `9483702..e9b18ff` with `git merge --ff-only phase-8-integration`; no push, no PR, no hosted writes, `.env` never read.
+- **Active prompt:** owner-captain brief — put **My cards** first in More services, add a compact Home shortcut showing the debit last 4, and give Cards a friendly backend-unavailable state; report to captain only.
+- **Assigned to:** Backup Development Agent (OpenCode); implementation complete, handed back for captain review.
+- **Exact next step:** captain reviews `Phase 9 · Fix — make My cards easy to find`, then runs device/Maestro/VoiceOver and hosted card-RPC checks. Hosted migration apply remains with captain.
+- **Last commit:** this commit (`Phase 9 · Fix — make My cards easy to find`).
+- **Blockers:** none locally. Hosted card RPCs, device/Maestro/VoiceOver, Playwright and Security review NOT VERIFIED (captain/owner).
+
+### Handoff note (2026-11-26, Backup Development Agent — My cards discoverability)
+
+- More services now opens with its own **Cards** section containing **My cards** — "Debit and credit cards, freeze, limits and Apple Wallet." — and the old section is streamlined to **Calculators**. RNTL asserts section order, copy and `Cards` navigation.
+- Home gets a compact `My cards` row directly below the balance card (above the 3×2 grid) using `fetchMyCards`; it shows `Debit •• <last4>` when available and a generic label when the backend is unavailable. Only the masked last 4 is kept on Home.
+- Cards now renders `Your cards will appear here.` plus **Try again** for both fetch errors and empty results; raw backend messages are never rendered. RNTL covers error, empty and retry paths.
+- Checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)` (all pre-existing); `npm run format:check` clean; `npx jest` `Test Suites: 84 passed, 84 total` / `Tests: 740 passed, 740 total`; `npm run check:copy` `PASS Copy audit clean across 193 files (18 justified allowlist match(es)).`
+- `npm run test:db` was not requested for this fix and was not rerun. No UAT or Phase prompt files touched.
+
+### Earlier Now entries (superseded)
 
 - **Active phase:** Phase 9 integration into `phase-8-integration` in worktree `/Users/ronalbert/Personal Projects/davao-bank-p8-integration` (Metro live). Four `--no-ff` merges done in order: `bbc66ae` chat DB, `c5a16f4` chat UI, `1a306f5` cards DB, `f8e01fc` cards UI.
 - **Assigned to:** Backup Development Agent (OpenCode); merge conflict resolution and compile/format fallout fixed, handed back for captain review.
