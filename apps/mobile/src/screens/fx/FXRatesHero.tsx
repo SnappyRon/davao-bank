@@ -4,6 +4,7 @@ import { TrendingUp, TrendingDown, Globe } from 'lucide-react-native';
 import {
   colors,
   radius,
+  size,
   spacing,
   type FXPair,
   type FXPeriod,
@@ -94,7 +95,7 @@ export function FXRatesHero({
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={item.label}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text
                 variant="label"
@@ -121,7 +122,11 @@ export function FXRatesHero({
         </View>
       ) : summary ? (
         <View style={styles.rateHero}>
-          <Text variant="caption" color={colors.textSecondary}>
+          <Text
+            variant="caption"
+            color={colors.textSecondary}
+            maxFontSizeMultiplier={1.4}
+          >
             {pairLabel.replace(' / ', '/')} rate
           </Text>
           <View style={styles.rateRow}>
@@ -151,7 +156,7 @@ export function FXRatesHero({
             )}
           </View>
 
-          <Text variant="caption" color={colors.textMuted}>
+          <Text variant="caption" color={colors.textMuted} maxFontSizeMultiplier={1.4}>
             {activePoint
               ? formatFriendlyChartDate(activePoint.date)
               : formatFriendlyChartDate(summary.rateDate)}
@@ -184,7 +189,7 @@ export function FXRatesHero({
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={item.label}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text
                 variant="label"
@@ -203,7 +208,12 @@ export function FXRatesHero({
       </View>
 
       <View style={styles.intradayRow}>
-        <Text variant="caption" color={colors.textMuted} style={styles.intradayNote}>
+        <Text
+          variant="caption"
+          color={colors.textMuted}
+          style={styles.intradayNote}
+          maxFontSizeMultiplier={1.4}
+        >
           Daily rates only.
         </Text>
       </View>
@@ -219,6 +229,7 @@ const styles = StyleSheet.create({
   },
   pairChip: {
     flex: 1,
+    minHeight: size.touch,
     paddingVertical: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -251,8 +262,10 @@ const styles = StyleSheet.create({
   },
   periodChip: {
     flex: 1,
+    minHeight: size.touch,
     paddingVertical: spacing.xs,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
   },

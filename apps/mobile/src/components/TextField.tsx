@@ -70,6 +70,8 @@ export function TextField({
     opacity: errorOpacity.value,
   }));
 
+  const describedMessage = error || helperText || undefined;
+
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? (
@@ -89,10 +91,14 @@ export function TextField({
         <TextInput
           style={[styles.input, style]}
           placeholderTextColor={colors.textMuted}
+          // Both a11y paths are kept: the label carries the error for readers
+          // that focus the input, and the hint exposes the error/helper text
+          // linked by nativeID below.
           accessibilityLabel={
             error ? `${label ?? ''}${label ? '. ' : ''}${error}` : label
           }
           accessibilityLabelledBy={label ? labelId : undefined}
+          accessibilityHint={describedMessage}
           aria-invalid={Boolean(error)}
           onFocus={(e) => {
             setIsFocused(true);
@@ -116,6 +122,7 @@ export function TextField({
             nativeID={messageId}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
+            maxFontSizeMultiplier={1.4}
           >
             {error}
           </Text>
@@ -126,6 +133,7 @@ export function TextField({
           color={colors.textMuted}
           style={styles.helperText}
           nativeID={messageId}
+          maxFontSizeMultiplier={1.4}
         >
           {helperText}
         </Text>

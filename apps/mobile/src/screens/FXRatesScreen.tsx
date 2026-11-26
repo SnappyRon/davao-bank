@@ -232,6 +232,7 @@ export function FXRatesScreen() {
             variant="caption"
             color={colors.orangeText}
             style={styles.cachedNoticeText}
+            maxFontSizeMultiplier={1.4}
           >
             Live updates unavailable. Showing the latest saved rates.
           </Text>
@@ -260,6 +261,7 @@ export function FXRatesScreen() {
                   color={colors.redText}
                   accessibilityRole="alert"
                   style={styles.errorText}
+                  maxFontSizeMultiplier={1.4}
                 >
                   {loadError}
                 </Text>
