@@ -49,6 +49,8 @@ export type ServiceId =
  */
 export const SERVICES_ENABLED: ReadonlySet<ServiceId> = new Set<ServiceId>([
   'fx_converter',
+  'savings_goals',
+  'time_deposit_planner',
   'service_requests',
   'branch_appointments',
   'credit_card',

@@ -230,6 +230,10 @@ describe('Phase 9 · Stage 9A — More services hub', () => {
       const unbuiltItems = MORE_SERVICE_SECTIONS.flatMap((s) => s.items).filter(
         (item) => !SERVICES_ENABLED.has(item.id)
       );
+      if (unbuiltItems.length === 0) {
+        expect(screen.queryAllByText(SERVICE_UNAVAILABLE_COPY)).toHaveLength(0);
+        return;
+      }
       expect(screen.getAllByText(SERVICE_UNAVAILABLE_COPY)).toHaveLength(
         unbuiltItems.length
       );

@@ -193,6 +193,15 @@
 - **Exact next step:** captain reviews the Stage 9H commit, routes it to Security/code reviewers, then (owner-only) applies the migration to hosted, runs `npm run seed`, live suites, Playwright, Maestro and device checks.
 - **Last commit:** `Phase 9 · Stage 9H — Cards backend` (this commit; hash to be reported to captain).
 - **Blockers:** none locally. Hosted apply, seeded live suites, Playwright, Maestro, device/VoiceOver and Security reviewer sign-off NOT VERIFIED (owner/captain). `_transfer_core`, idempotency keys, ledger and scheduled-payment runner unchanged.
+- **Active phase (this worktree, merging to `phase-8-integration`):** Phase 9 · Stage 9J — Savings goals and time-deposit planner screens on `phase-9-goals-ui` (worktree `/Users/ronalbert/Personal Projects/davao-bank-goals-ui`). Merging `phase-8-integration` into this branch for a clean merge commit (captain to merge into `phase-8-integration` next).
+- **Branch:** `phase-9-goals-ui`. No push, no hosted DB writes.
+- **9J (done in this branch, committed):** Enabled `savings_goals`/`time_deposit_planner` in More services; wired `SavingsGoalsScreen` + `TimeDepositPlannerScreen` in `App.tsx`; added `SavingsGoalsScreen.tsx`, `TimeDepositPlannerScreen.tsx`, `packages/shared/src/savingsGoals.ts`, exported from shared index, added `savings_goals_screen.test.tsx`. Planning only, no add-money RPC.
+- **Merge (this step):** Resolved `apps/mobile/App.tsx` (kept goals/planner + Cards/CardDetail/CardStatement/BantayChat imports/routes from both sides) and this STATUS conflict.
+- **Checks to run now:** `npm run format:check`, `npm run lint`, `npm run typecheck`, `npx jest --maxWorkers=2`, `npm run check:copy`.
+
+### From `phase-8-integration` (preserved context)
+
+- Phase 8K drill console notes and Phase 8S/8Q Bantay chat notes remain in repo history/logs on the merged base; see git history for details.
 
 ## Stage 7B.0 — remaining work plan (captain, 2026-11-10)
 
