@@ -610,7 +610,7 @@ export async function handleBantayChat(deps: BantayChatDeps): Promise<BantayChat
       0,
       await save(reply, actions, 'article'),
       articleCards,
-      articleCards.length ? detail : null
+      detail
     );
   }
 

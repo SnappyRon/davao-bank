@@ -4,12 +4,12 @@
 
 ## Now
 
-- **Active phase:** Phase 8 · Stage 8R — Bantay chat read-only lookups. Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `bcbad2a` (fallback fix).
+- **Active phase:** Phase 8 · Stage 8T — Bantay chat content rewrite. Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `ec74832` (Stage 8R).
 - **Assigned to:** Backup Development Agent (OpenCode); implementation complete and handed back for captain review. No deploy.
-- **Done:** deterministic server classifier with at most one caller-scoped lookup after the quota/reserve gate; rounded untrusted `account_facts`; server-built `cards`; strict rejection of model `cards`; `hide_balance` masking; four fixed progress ids with app-owned labels; exact §3.2 prompt fixture; mocked E11–E21 cases.
-- **Exact next step:** captain reviews this 8R commit, then the same agent applies the queued Stage 8T content rewrite (`docs/specs/phase-8-bantay-chat-content.md`) with C1–C10 mocked eval cases.
-- **Last commit:** this commit, `Phase 8 · Stage 8R — Bantay chat read-only lookups (function)`.
-- **Blockers:** no local blockers. Hosted deployment, real Gemini calls, RLS proof, device/Maestro/VoiceOver and the prior fallback-fix redeploy/log proof remain NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
+- **Done:** all 11 curated articles and the compiled guide copy now use answer-first leads, curated Show more details and version 2; exact §8T prompt fixture; exported word-count validator ceilings; curated detail attached on every approved article path; mocked eval cases C1–C10.
+- **Exact next step:** captain reviews this 8T commit, then the same agent applies the queued Stage 8V explanation rewrite (`docs/specs/phase-8-bantay-explain-content.md`) in the same worktree.
+- **Last commit:** this commit, `Phase 8 · Stage 8T — Bantay chat content rewrite`.
+- **Blockers:** no local blockers. Hosted deployment, real Gemini calls, RLS proof, device/Maestro/VoiceOver, Show more UI and the prior fallback-fix redeploy/log proof remain NOT VERIFIED. No push, no PR, no hosted writes, no `.env` read.
 - **Earlier integrated phase:** Phase 9 integration into `phase-8-integration` in worktree `/Users/ronalbert/Personal Projects/davao-bank-p8-integration` (Metro live). Four `--no-ff` merges done in order: `bbc66ae` chat DB, `c5a16f4` chat UI, `1a306f5` cards DB, `f8e01fc` cards UI.
 - **Assigned to:** Backup Development Agent (OpenCode); merge conflict resolution and compile/format fallout fixed, handed back for captain review.
 - **Exact next step:** captain reviews the four merge commits plus `Phase 9 · Fix — integration merge fallout`, then runs hosted migration/apply, device/Maestro/VoiceOver, Playwright and live API checks.
@@ -80,6 +80,13 @@
 - Read-only lookups are pure helpers in `packages/shared/src/bantay/chatLookups.ts` plus caller-only loads in `chatService.ts`. No migration, service-role read, money/settings RPC, client `user_id` or new dependency was added.
 - Guard ordering changed: curated article lookup (pure) runs first, the pattern guard runs before any account lookup, then the classifier and reserve. This preserves the lock article while ensuring transfer/other-user/secret requests read no caller account data.
 - Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` clean; `npx jest` `Test Suites: 87 passed, 87 total` / `Tests: 762 passed, 762 total`.
+- Full scope, command output and NOT VERIFIED list are in `PHASE8_REPORT.md`.
+
+### Handoff note (2026-11-26, Backup Development Agent — Stage 8T)
+
+- Applied the exact content diff from `phase-8-bantay-chat-design` to `docs/specs/bantay-help/*.md`, `chatHelp.ts`, `chatConfig.ts` and prompt fixtures. The two non-approved articles keep their statuses and have no invented Taglish.
+- Added an exported `countChatWords` helper; the validator rejects over-25-word leads, over-45-word details and a combined count over 70. The strict model JSON parser still allows only `reply`, `actions` and `refused`; model `detail` is rejected.
+- Real checks: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` clean; `npx jest` `Test Suites: 87 passed, 87 total` / `Tests: 774 passed, 774 total` (one earlier flaky Jest worker SIGSEGV reran clean).
 - Full scope, command output and NOT VERIFIED list are in `PHASE8_REPORT.md`.
 
 ### Previous Now entries (superseded)

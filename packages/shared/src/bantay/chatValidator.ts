@@ -38,6 +38,9 @@ export type ChatValidationRule =
   | 'pii'
   | 'claimed_action'
   | 'article_fidelity'
+  | 'reply_words'
+  | 'detail_words'
+  | 'total_words'
   | 'action'
   | 'refusal';
 
@@ -56,10 +59,20 @@ export interface ChatValidationOptions {
   allowedDates?: readonly string[];
   /** Hide balances rejects every `₱` figure, including the approved bands. */
   hideBalance?: boolean;
+  /** Curated Show more copy supplied by the server, never by the model. */
+  detail?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Word ceiling helper shared by the validator and the article fixture tests. */
+export function countChatWords(text: string): number {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}₱]/u.test(token)).length;
 }
 
 /** Strip one optional code fence, then parse strictly (no extra keys). */
@@ -164,6 +177,15 @@ export function validateChatModelOutputDetailed(
   const maxChars = options.maxChars ?? 500;
   const reply = output.reply.trim();
   if (!reply || reply.length > maxChars) return { valid: false, reason: 'empty_or_long' };
+  const replyWords = countChatWords(reply);
+  if (replyWords > 25) return { valid: false, reason: 'reply_words' };
+  if (options.detail !== undefined && options.detail !== null) {
+    if (typeof options.detail !== 'string')
+      return { valid: false, reason: 'detail_words' };
+    const detailWords = countChatWords(options.detail.trim());
+    if (detailWords > 45) return { valid: false, reason: 'detail_words' };
+    if (replyWords + detailWords > 70) return { valid: false, reason: 'total_words' };
+  }
   if (reply.includes('!')) return { valid: false, reason: 'exclamation' };
   if (!isSafeExplanation(reply)) return { valid: false, reason: 'unsafe' };
   if (options.hideBalance && reply.includes('₱'))

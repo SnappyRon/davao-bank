@@ -33,7 +33,7 @@ export interface ChatHelpArticle {
 export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
   {
     id: 'lock-account',
-    version: 1,
+    version: 2,
     title: 'Lock your account',
     intents: [
       'lock account',
@@ -45,23 +45,30 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'unsaon pag lock sa account',
     ],
     action: 'open_bantay',
-    text: 'Open Bantay and tap Lock my account, then confirm. Outgoing money stops right away and scheduled payments are paused. You can still sign in to see what happened. Nothing is moved or deleted.',
+    text: 'Open Bantay, tap Lock my account, and confirm. Outgoing payments stop right away.',
+    detail:
+      'Scheduled payments pause. You can still sign in to see what happened. No money is moved or deleted.',
     taglish:
-      'Ablihi ang Bantay ug i-tap ang Lock my account, dayon confirm. Ang outgoing money mohunong dayon ug ang scheduled payments ma-pause. Makasign in ka gihapon aron makita kung unsay nahitabo. Wala kwarta nga molihok o mawala.',
+      'Ablihi ang Bantay, i-tap ang Lock my account, ug confirm. Mohunong dayon ang outgoing payments.',
+    detailTaglish:
+      'Ma-pause ang scheduled payments. Makasign in ka gihapon aron makita kung unsay nahitabo. Wala kwarta nga molihok o mawala.',
   },
   {
     id: 'unlock-account',
-    version: 1,
+    version: 2,
     title: 'Unlock your account',
     intents: ['unlock', 'unblock', 'how long until i can send money again'],
     action: 'open_bantay',
-    text: 'In Bantay, request an unlock with your password and authenticator code. You can unlock one hour after the request. Return to Bantay and confirm with your password and code again. Paused schedules stay paused until you resume them one by one.',
-    taglish:
-      'Sa Bantay, mangayo og unlock gamit ang imong password ug authenticator code. Mahimo ka mag-unlock usa ka oras human sa request. Balik sa Bantay ug confirm pag-usab gamit ang password ug code. Ang paused schedules magpabilin hangtod imong i-resume matag usa.',
+    text: 'Request an unlock in Bantay and confirm it after one hour.',
+    detail:
+      'Use your password and authenticator code both times. Paused schedules stay paused until you resume each one.',
+    taglish: 'Mangayo og unlock sa Bantay, dayon confirm human sa usa ka oras.',
+    detailTaglish:
+      'Gamita ang password ug authenticator code sa duha ka beses. Ang paused schedules magpabilin hangtod i-resume nimo matag usa.',
   },
   {
     id: 'daily-limit',
-    version: 1,
+    version: 2,
     title: 'Your daily transfer limit',
     intents: [
       'daily limit',
@@ -72,13 +79,18 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
     ],
     action: 'open_profile_security',
     card: 'daily_limit',
-    text: 'You can see your limit and how much is left today in Bantay. Lowering a limit takes effect right away. Raising a limit takes effect after 12 hours. Bantay chat can tell you which band your limit is in, but it cannot change it for you.',
-    taglish:
-      'Makita nimo ang imong limit ug kung pila pa ang nahabilin karon sa Bantay. Ang pagpaubos sa limit molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Ang Bantay chat makatells lang kung unsang banda ang limit, dili kini mausab ang limit.',
+    text: "Here's your limit today. You can change it in Security settings.",
+    textWithoutCard: 'You can see your limit in Bantay.',
+    detail:
+      'Lowering a limit takes effect right away. Raising it takes effect after 12 hours. Chat cannot change your limit.',
+    taglish: 'Ania ang imong limit karon. Mabag-o nimo kini sa Security settings.',
+    taglishWithoutCard: 'Makita nimo ang imong limit sa Bantay.',
+    detailTaglish:
+      'Ang pagpaubos molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Dili mausab sa chat ang imong limit.',
   },
   {
     id: 'risk-challenge',
-    version: 1,
+    version: 2,
     title: 'Why a payment needs confirmation',
     intents: [
       'why was my payment challenged',
@@ -87,43 +99,55 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'payment check',
     ],
     action: 'open_activity',
-    text: 'Bantay asks for extra confirmation when a payment looks unusual, for example a new payee, a larger amount than usual, several quick payments, a new device, or a late hour. No money is sent until you confirm with your password and authenticator code. If you do not recognise the payment, lock your account in Bantay.',
-    taglish:
-      'Nangayo ang Bantay og dugang confirmation kung ang payment daw dili kasagaran, pananglitan bag-ong payee, mas dako nga amount, daghang payments, bag-ong device, o hapon na. Wala kwarta nga ipadala hangtod dili ka mo-confirm gamit ang password ug authenticator code. Kung dili nimo kila ang payment, i-lock ang account sa Bantay.',
+    text: 'Bantay asks you to confirm a payment when something looks different.',
+    detail:
+      'A new payee, a larger amount, several quick payments, a new device or a late hour can trigger this. No money is sent until you confirm with your password and authenticator code. If you do not recognise it, lock your account in Bantay.',
+    taglish: 'Nangayo og confirmation ang Bantay kung daw dili kasagaran ang payment.',
+    detailTaglish:
+      'Bag-ong payee, mas dako nga amount, daghang payments, bag-ong device o hapon na ang mahimong hinungdan. Wala kwarta nga ipadala hangtod dili ka mo-confirm gamit ang password ug authenticator code. Kung dili nimo kila ang payment, i-lock ang account sa Bantay.',
   },
   {
     id: 'new-device',
-    version: 1,
+    version: 2,
     title: 'A new device signed in',
     intents: ['new device', 'unknown device', 'device i dont know'],
     action: 'open_bantay',
-    text: 'Bantay records a new device when you sign in on a phone you have not used before. Open Bantay to review the event. Choose It was me to trust the device, or Not me to lock your account and open a case. Bantay never shows full device details in chat.',
-    taglish:
-      'Nagrekord ang Bantay og bag-ong device kung mag-sign in ka sa phone nga wala pa nimo gigamit kaniadto. Ablihi ang Bantay aron makita ang event. Pilia ang It was me kung imo kini, o Not me kung i-lock ang account ug magbukas og case. Wala full device details nga ipakita sa chat.',
+    text: 'Review the new sign-in in Bantay.',
+    detail:
+      'Choose It was me to trust the device, or Not me to lock your account and open a case. Chat never shows full device details.',
+    taglish: 'Susiha ang bag-ong sign-in sa Bantay.',
+    detailTaglish:
+      'Pilia ang It was me aron ma-trust ang device, o Not me aron ma-lock ang account ug maablihan og case. Wala ipakita sa chat ang tibuok details sa device.',
   },
   {
     id: 'hide-balance',
-    version: 1,
+    version: 2,
     title: 'Hide balances',
     intents: ['hide balance', 'privacy', 'show balance', 'how do i hide my balance'],
     action: 'open_profile_security',
-    text: 'In Profile, open Settings and turn on Hide balances. Amounts are masked across the app. You can turn it off at any time in the same place. Bantay chat only uses bands, so it never shows an exact balance.',
-    taglish:
-      'Sa Profile, ablihi ang Settings ug i-on ang Hide balances. Matago ang amounts sa tibuok app. Mahimo nimo kining i-off pag-usab sa samang dapit. Ang Bantay chat naggamit lang og bands, busa wala kini magpakita og exact balance.',
+    text: 'Hide balances keeps amounts private across the app.',
+    detail:
+      'Turn it on in Profile, then Settings, and off in the same place. Bantay chat hides amounts too; any card shown follows this setting.',
+    taglish: 'Ang Hide balances nagtago sa amounts sa tibuok app.',
+    detailTaglish:
+      'I-on kini sa Profile, dayon Settings, ug i-off sa samang dapit. Gitago usab sa Bantay chat ang amounts; ang bisan unsang card nagsunod niini.',
   },
   {
     id: 'report-not-me',
-    version: 1,
+    version: 2,
     title: 'Report an event as not mine',
     intents: ['not me', 'i didnt do this', 'report suspicious event'],
     action: 'open_bantay',
-    text: 'In Bantay, open the security timeline and choose Not me on the event. Confirm to lock your account and open a security case for staff to review. Choose It was me only if you recognise the event. Chat cannot change the event status for you.',
-    taglish:
-      'Sa Bantay, ablihi ang security timeline ug pilia ang Not me sa event. I-confirm aron ma-lock ang account ug maablihan ang security case alang sa staff. Pilia ang It was me kung kila nimo ang event. Ang chat dili makausab sa status sa event.',
+    text: 'Choose Not me on the event in Bantay to report it.',
+    detail:
+      'Confirm to lock your account and open a security case for staff. Choose It was me only if you recognise the event. Chat cannot change the event for you.',
+    taglish: 'Pilia ang Not me sa event sa Bantay aron i-report kini.',
+    detailTaglish:
+      'I-confirm aron ma-lock ang account ug maablihan og security case para sa staff. Pilia ang It was me kung kila nimo ang event. Dili mausab sa chat ang event.',
   },
   {
     id: 'two-step',
-    version: 1,
+    version: 2,
     title: 'Turn on two-step verification',
     intents: [
       'two step',
@@ -134,19 +158,25 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'how do i turn on two-step',
     ],
     action: 'open_profile_security',
-    text: 'In Profile, open Security and set up two-step verification with an authenticator app. After setup, every payment asks for a code from the app as well as your password. Keep your setup key private. Bantay never asks you for a code in chat.',
-    taglish:
-      'Sa Profile, ablihi ang Security ug i-set up ang two-step verification gamit ang authenticator app. Human sa setup, matag payment mangayo og code gikan sa app dugang sa imong password. Itago ang setup key. Ang Bantay dili mangayo og code sa chat.',
+    text: 'Set up two-step verification in Profile, then Security.',
+    detail:
+      'Use an authenticator app. Every payment then asks for a code as well as your password. Keep your setup key private; Bantay never asks for a code in chat.',
+    taglish: 'I-set up ang two-step verification sa Profile, dayon Security.',
+    detailTaglish:
+      'Gamita ang authenticator app. Matag payment mangayo og code dugang sa password. Itago ang setup key; ang Bantay dili mangayo og code sa chat.',
   },
   {
     id: 'safety-tips',
-    version: 1,
+    version: 2,
     title: 'Safety tips',
     intents: ['safety tips', 'safety tip', 'stay safe', 'keep my account safe'],
     action: 'open_bantay',
-    text: 'Never share your password, code or card number with anyone. Review new devices in Bantay and choose It was me or Not me. Keep two-step verification on. Before you confirm a payment, check the masked ending of the payee. Bantay never asks for a code in chat.',
-    taglish:
-      'Ayaw ipaambit ang password, code, o card number bisan kang kinsa. Susiha ang bag-ong device sa Bantay ug pilia ang It was me o Not me. I-on ang two-step verification. Sa dili pa mo-confirm, susiha ang masked ending sa payee. Ang Bantay dili mangayo og code sa chat.',
+    text: 'Never share your password, code or card number with anyone.',
+    detail:
+      "Review new devices in Bantay and choose It was me or Not me. Keep two-step verification on. Before confirming a payment, check the payee's last four digits. Bantay never asks for a code in chat.",
+    taglish: 'Ayaw ipaambit ang password, code, o card number bisan kang kinsa.',
+    detailTaglish:
+      'Susiha ang bag-ong device sa Bantay ug pilia ang It was me o Not me. I-on ang two-step verification. Sa dili pa mo-confirm, susiha ang upat ka digit sa payee. Ang Bantay dili mangayo og code sa chat.',
   },
 ];
 

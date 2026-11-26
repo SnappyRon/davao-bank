@@ -177,7 +177,7 @@ describe('Bantay chat curated help', () => {
     expect(findChatArticle('How do I renew my passport?')).toBeNull();
     expect(
       BANTAY_CHAT_ARTICLES.every(
-        (article) => article.intents.length > 0 && article.version === 1
+        (article) => article.intents.length > 0 && article.version === 2
       )
     ).toBe(true);
     expect(
@@ -237,6 +237,21 @@ describe('Bantay chat output validation', () => {
       parseChatModelOutput(JSON.stringify({ ...safeOutput('Hi'), extra: true }))
     ).toBeNull();
     expect(parseChatModelOutput(JSON.stringify({ reply: 'Hi', actions: [] }))).toBeNull();
+  });
+
+  it('enforces the 25-word lead and 45-word detail ceilings', () => {
+    expect(validateChatModelOutput(safeOutput('Check Bantay. '.repeat(14)))).toBeNull();
+    expect(
+      validateChatModelOutput(safeOutput('Check Bantay.'), {
+        detail: 'Curated detail. '.repeat(24),
+      })
+    ).toBeNull();
+    expect(
+      validateChatModelOutput(
+        safeOutput(Array.from({ length: 25 }, () => 'word').join(' ')),
+        { detail: Array.from({ length: 45 }, () => 'word').join(' ') }
+      )
+    ).not.toBeNull();
   });
 
   it('accepts only the four peso bands and no secrets, URLs or claimed actions', () => {

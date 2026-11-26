@@ -401,3 +401,52 @@ EXIT=0
 - NOT VERIFIED — no hosted deployment, real Gemini call, RLS proof against hosted data, device, Maestro or VoiceOver check.
 - NOT VERIFIED — the earlier fallback fix still needs captain redeploy, reason-code log proof and hosted `bantay_chat_messages` source recheck.
 - No push, no PR, no hosted write and no `.env` read. Stage 8T content rewrite is the next stage.
+
+## Stage 8T — Bantay chat content rewrite
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `ec74832` (Stage 8R). Applied `git show phase-8-bantay-chat-design:docs/specs/phase-8-bantay-chat-content.md` to all 11 curated article files, the compiled `chatHelp.ts` articles, `chatConfig.ts` and the prompt fixtures.
+
+All approved articles now use an answer-first `lead` of at most 25 words plus an optional curated `detail` of at most 45 words, with total at most 70 words. Article versions moved from 1 to 2 so the cache key changes. The compiled guide text, compiled `detail` and Taglish variants match the approved copy byte-for-byte; the two unapproved articles keep their statuses and gain no invented Taglish. `daily-limit` uses its card lead and keeps a separate no-card lead; no user-facing "band"/"banda" remains.
+
+The system prompt now carries the exact approved §8T paragraphs: Kada voice, 25/70-word ceilings, plain-language ban on internal labels, detail/card server ownership, and the stricter JSON instruction. The frozen fixture in `bantay_chat_eval.test.ts` was updated to the same text; no guard was weakened. `validateChatModelOutputDetailed` now counts words with an exported `countChatWords` helper, rejects a `reply` over 25 words, rejects a non-string or over-45-word server `detail`, and rejects a combined count over 70 while keeping the strict `reply`/`actions`/`refused` parser and 500-character outer bound. Model-supplied `detail` remains rejected as an extra key.
+
+The server attaches curated `detail` on every approved article path, not only when a lookup card is present. No Show more copy is produced from model text, stored history or card values. Ten mocked eval cases C1–C10 cover answer-first/fidelity, card reference without figures, balance hiding, plain language, Taglish, exact detail, injection exclusion, refusal before lookup and forged model detail. A fixture test checks the word ceilings for every compiled approved article.
+
+### Real command output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@0.1.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 87 passed, 87 total
+Tests:       774 passed, 774 total
+Snapshots:   0 total
+Time:        18.188 s
+Ran all test suites in 4 projects.
+EXIT=0
+```
+
+One earlier `npx jest` run was interrupted by a Jest worker SIGSEGV in `apps/mobile/src/__tests__/activity_filters.test.tsx`; the rerun above completed cleanly. No test was skipped or weakened.
+
+### NOT VERIFIED — Stage 8T
+
+- NOT VERIFIED — no hosted deployment, real Gemini call, device/Maestro/VoiceOver or Show more UI check.
+- NOT VERIFIED — the owner-approved contact details for `09-contact-support.md` are still missing; its status was not changed and it remains unindexed.
+- No push, no PR, no hosted write and no `.env` read. Stage 8V explanation rewrite is queued next.
