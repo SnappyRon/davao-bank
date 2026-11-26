@@ -94,9 +94,8 @@ export function BantayChatScreen() {
   const reduceMotion = useReducedMotion();
   const { showConfirmation, confirmSheet } = useConfirmSheet();
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 'greeting', role: 'assistant', text: CHAT_DISCLAIMER, status: 'sent' },
-  ]);
+  // The safety line lives once, pinned above the composer (owner review).
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -225,17 +224,8 @@ export function BantayChatScreen() {
         case 'invalid':
         case 'server':
         default:
-          setMessages((previous) => [
-            ...previous,
-            {
-              id: `assistant-${++counterRef.current}`,
-              role: 'assistant',
-              text: CHAT_FALLBACK_COPY,
-              source: 'fallback',
-              status: 'sent',
-            },
-          ]);
-          announceOnce('fallback', CHAT_FALLBACK_COPY);
+          // The inline failed state on the user bubble is the only failure UI.
+          // A second assistant bubble would present two failures for one message.
           break;
       }
     },
@@ -382,31 +372,36 @@ export function BantayChatScreen() {
                 </Text>
               </View>
             ) : (
-              <TextField
-                label="Message"
-                value={draft}
-                onChangeText={setDraft}
-                maxLength={500}
-                editable={!busy}
-                multiline
-                containerStyle={styles.inputContainer}
-                style={styles.input}
-              />
-            )}
-            <Button
-              title="Send"
-              icon={
-                <Send
-                  size={18}
-                  color={sendDisabled ? colors.textMuted : colors.textInverse}
+              <View style={styles.inputSlot} testID="bantay-chat-input-slot">
+                <TextField
+                  label="Message"
+                  value={draft}
+                  onChangeText={setDraft}
+                  maxLength={500}
+                  editable={!busy}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                  containerStyle={styles.inputContainer}
+                  style={styles.input}
                 />
-              }
+              </View>
+            )}
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel="Send message"
               accessibilityState={{ disabled: sendDisabled }}
               disabled={sendDisabled}
+              feedbackType="none"
               onPress={() => void sendMessage(draft)}
-              style={styles.sendButton}
-            />
+              style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
+              testID="bantay-chat-send"
+            >
+              <Send
+                size={20}
+                color={sendDisabled ? colors.textMuted : colors.textInverse}
+              />
+            </Pressable>
           </View>
           {draft.length > 450 ? (
             <Text variant="caption" color={colors.textMuted} align="right">
@@ -438,7 +433,7 @@ export function BantayChatScreen() {
 
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
+          showsHorizontalScrollIndicator
           contentContainerStyle={styles.quickReplies}
           testID="bantay-chat-quick-replies"
         >
@@ -608,7 +603,7 @@ const styles = StyleSheet.create({
   },
   quickReplies: {
     gap: spacing.sm,
-    paddingRight: spacing.screenSide,
+    paddingHorizontal: spacing.screenSide,
   },
   userRow: {
     alignItems: 'flex-end',
@@ -715,16 +710,32 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: spacing.sm,
   },
+  inputSlot: {
+    flex: 1,
+    minWidth: 0,
+  },
   inputContainer: {
     flex: 1,
+    width: 'auto',
     marginBottom: 0,
   },
+  // Four body lines at 1.4x scaling still wrap without pushing the Send button.
   input: {
+    minHeight: size.touch,
     maxHeight: 96,
+    textAlignVertical: 'top',
   },
   sendButton: {
-    minHeight: size.touch,
+    width: size.touch,
+    height: size.touch,
     minWidth: size.touch,
-    paddingHorizontal: spacing.base,
+    minHeight: size.touch,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  sendButtonDisabled: {
+    backgroundColor: colors.surfaceSubtle,
   },
 });

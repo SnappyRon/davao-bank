@@ -1,6 +1,7 @@
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { size, spacing } from '@davao-bank/shared';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -41,6 +42,7 @@ import {
   CHAT_CLEAR_FAILURE_COPY,
   CHAT_DAILY_LIMIT_COPY,
   CHAT_DISCLAIMER,
+  CHAT_FALLBACK_COPY,
   CHAT_MINUTE_LIMIT_COPY,
   CHAT_OFFLINE_COPY,
   CHAT_QUICK_REPLIES,
@@ -70,20 +72,47 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     mockClear.mockResolvedValue(true);
   });
 
-  it('shows the disclaimer greeting, fixed chips, and a disabled Send with the exact state', async () => {
+  it('pins the safety line once and lays out a full-width 4-line input with a 44 pt icon Send', async () => {
     await render(<BantayChatScreen />);
 
-    expect(screen.getAllByText(CHAT_DISCLAIMER)).toHaveLength(2);
+    expect(screen.getAllByText(CHAT_DISCLAIMER)).toHaveLength(1);
+    expect(screen.queryByLabelText(`Bantay says: ${CHAT_DISCLAIMER}`)).toBeNull();
     CHAT_QUICK_REPLIES.forEach((reply) =>
       expect(screen.getByRole('button', { name: reply })).toBeTruthy()
     );
-    expect(sendButton().props.accessibilityState).toEqual({ disabled: true });
 
-    await fireEvent.changeText(
-      screen.getByLabelText('Message'),
-      'How do I lock my account?'
-    );
+    expect(
+      StyleSheet.flatten(screen.getByTestId('bantay-chat-input-slot').props.style)
+    ).toMatchObject({ flex: 1 });
+    const input = screen.getByLabelText('Message');
+    expect(input.props.multiline).toBe(true);
+    expect(input.props.numberOfLines).toBe(4);
+    expect(StyleSheet.flatten(input.props.style)).toMatchObject({
+      maxHeight: 96,
+      textAlignVertical: 'top',
+    });
+
+    const send = screen.getByTestId('bantay-chat-send');
+    expect(StyleSheet.flatten(send.props.style)).toMatchObject({
+      width: size.touch,
+      height: size.touch,
+    });
+    expect(screen.queryByText('Send')).toBeNull();
+    expect(send.props.accessibilityState).toEqual({ disabled: true });
+
+    await fireEvent.changeText(input, 'How do I lock my account?');
     expect(sendButton().props.accessibilityState).toEqual({ disabled: false });
+  });
+
+  it('keeps the quick replies in a horizontal scroller with visible indicator and edge padding', async () => {
+    await render(<BantayChatScreen />);
+
+    const chips = screen.getByTestId('bantay-chat-quick-replies');
+    expect(chips.props.horizontal).toBe(true);
+    expect(chips.props.showsHorizontalScrollIndicator).toBe(true);
+    expect(StyleSheet.flatten(chips.props.contentContainerStyle)).toMatchObject({
+      paddingHorizontal: spacing.screenSide,
+    });
   });
 
   it('sends quick replies verbatim and shows the typing label while waiting', async () => {
@@ -134,7 +163,7 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
       screen.getByLabelText(`Bantay says: ${replyText} ${CHAT_SOURCE_CAPTION}`)
     ).toBeTruthy();
 
-    const answer = screen.getAllByTestId('bantay-chat-answer').at(-1)!;
+    const answer = screen.getByTestId('bantay-chat-answer');
     const actions = screen.getByTestId('bantay-chat-actions');
     const row = answer.parent;
     expect(row?.children.indexOf(answer)).toBeLessThan(
@@ -232,7 +261,7 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     expect(screen.queryByLabelText(`Bantay says: ${REPLY}`)).toBeNull();
   });
 
-  it('retries a failed message without adding a duplicate user bubble', async () => {
+  it('shows one failure state per message and retries without a duplicate bubble', async () => {
     mockSend
       .mockResolvedValueOnce({ ok: false, reason: 'server' })
       .mockResolvedValueOnce({ ok: true, data: okResponse() });
@@ -241,12 +270,16 @@ describe('Phase 8 · Stage 8O — Bantay AI chat screen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Safety tips' }));
     expect(await screen.findByText("Couldn't send. Try again.")).toBeTruthy();
     expect(screen.getAllByLabelText('You said: Safety tips')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Retry message' })).toHaveLength(1);
+    expect(screen.queryByText(CHAT_FALLBACK_COPY)).toBeNull();
+    expect(screen.queryByTestId('bantay-chat-answer')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Retry message' }));
     await waitFor(() =>
       expect(screen.getAllByLabelText(`Bantay says: ${REPLY}`)).toHaveLength(1)
     );
     expect(screen.getAllByLabelText('You said: Safety tips')).toHaveLength(1);
+    expect(screen.queryByText("Couldn't send. Try again.")).toBeNull();
   });
 
   it('maps every action id to one labelled UI destination', () => {
