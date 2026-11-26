@@ -89,6 +89,13 @@ export const CHAT_SHOW_MORE_LABEL = 'Show more';
 export const CHAT_SHOW_LESS_LABEL = 'Show less';
 export const CHAT_TRY_AGAIN_LABEL = 'Try again';
 export const CHAT_NEW_MESSAGE_LABEL = 'New message ↓';
+export const CHAT_MINUTE_RETRY_READY_COPY = 'You can send again.';
+export const CHAT_MINUTE_WINDOW_MS = 60 * 1000;
+
+export function formatBantayChatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+}
 
 /** The only place progress ids become human words (captain contract §8Q). */
 export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
@@ -101,39 +108,13 @@ export const CHAT_STEP_LABELS: Record<BantayChatStepId, string> = {
   checking_balance: 'Getting your balance…',
 };
 
-const CHAT_FIXED_QUESTIONS = [
+/** Curated welcome questions from the frozen §7.2 set, in spec order. */
+export const CHAT_WELCOME_QUESTIONS: readonly string[] = [
   'Why was my payment checked?',
   "What's my daily limit?",
-  'Is my account locked?',
   'How do I turn on two-step?',
   'How do I hide my balance?',
-  'Safety tips',
-] as const;
-
-/**
- * The merged Edge Function has no 8R lookups or server-built cards yet. The
- * spec's rollout guard therefore swaps the daily-limit chip for an in-scope
- * question. Flip this only when the hosted cards contract is live.
- */
-export const BANTAY_CARDS_SHIPPED = false;
-
-export const CHAT_WELCOME_QUESTIONS: readonly string[] = BANTAY_CARDS_SHIPPED
-  ? [
-      CHAT_FIXED_QUESTIONS[0],
-      CHAT_FIXED_QUESTIONS[1],
-      CHAT_FIXED_QUESTIONS[3],
-      CHAT_FIXED_QUESTIONS[4],
-    ]
-  : [
-      CHAT_FIXED_QUESTIONS[0],
-      CHAT_FIXED_QUESTIONS[2],
-      CHAT_FIXED_QUESTIONS[3],
-      CHAT_FIXED_QUESTIONS[4],
-    ];
-
-export const CHAT_QUICK_REPLIES: readonly string[] = CHAT_FIXED_QUESTIONS.filter(
-  (question) => BANTAY_CARDS_SHIPPED || question !== CHAT_FIXED_QUESTIONS[1]
-);
+];
 
 /** The complete UI map: every allow-listed action has one fixed destination. */
 export const CHAT_ACTION_LABELS: Record<BantayChatActionId, string> = {
@@ -182,21 +163,40 @@ export function formatBantayChatSourceTag({
   return null;
 }
 
-/** First sentence is strong, the remaining lead sentence keeps body weight. */
+function splitChatSentences(text: string): string[] {
+  return (
+    text
+      .match(/[^.!?]+[.!?]*/g)
+      ?.map((sentence) => sentence.trim())
+      .filter(Boolean) ?? []
+  );
+}
+
+/**
+ * The visible lead is the first sentence, capped at 25 words. Everything else
+ * stays in the reply but is revealed only through Show more.
+ */
 export function splitBantayChatLead(reply: string): { lead: string; rest: string } {
   const text = reply.trim();
-  const boundaries = [text.indexOf('. '), text.indexOf('? ')]
-    .filter((index) => index >= 0)
-    .sort((first, second) => first - second);
-  const boundary = boundaries[0];
-  if (boundary === undefined) return { lead: text, rest: '' };
-  return { lead: text.slice(0, boundary + 1), rest: text.slice(boundary + 2) };
+  if (!text) return { lead: '', rest: '' };
+  const sentences = splitChatSentences(text);
+  if (!sentences.length) return { lead: text, rest: '' };
+
+  const first = sentences[0];
+  const words = first.split(/\s+/).filter(Boolean);
+  if (words.length <= 25) {
+    return { lead: first, rest: sentences.slice(1).join(' ') };
+  }
+  return {
+    lead: words.slice(0, 25).join(' '),
+    rest: [words.slice(25).join(' '), ...sentences.slice(1)].filter(Boolean).join(' '),
+  };
 }
 
 export function formatBantayChatDetail(detail?: string): string[] {
   if (!detail) return [];
-  return detail
-    .split('\n')
+  const lines = detail.includes('\n') ? detail.split('\n') : splitChatSentences(detail);
+  return lines
     .map((line) => {
       const trimmed = line.trim();
       if (trimmed.startsWith('•')) return trimmed.slice(1).trim();
@@ -260,6 +260,27 @@ function previousUserTimestamp(
   return undefined;
 }
 
+/** Skip the current user cell when the message is its assistant answer. */
+function previousExchangeUserTimestamp(
+  messages: readonly ChatMessage[],
+  index: number
+): number | undefined {
+  let skippedCurrentExchange = false;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (messages[cursor].role !== 'user') continue;
+    if (messages[index].role === 'assistant' && !skippedCurrentExchange) {
+      skippedCurrentExchange = true;
+      continue;
+    }
+    return messages[cursor].createdAt;
+  }
+  return undefined;
+}
+
+function hasAssistantReply(messages: readonly ChatMessage[], index: number): boolean {
+  return messages[index + 1]?.role === 'assistant';
+}
+
 export function BantayChatScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const reduceMotion = useReducedMotion();
@@ -272,6 +293,8 @@ export function BantayChatScreen() {
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
   const [limit, setLimit] = useState<ChatLimit>('none');
+  const [minuteRetryAt, setMinuteRetryAt] = useState<number | null>(null);
+  const [minuteRemaining, setMinuteRemaining] = useState(0);
   const [clearFailed, setClearFailed] = useState(false);
   const [supportVisible, setSupportVisible] = useState(false);
   const [infoVisible, setInfoVisible] = useState(false);
@@ -360,6 +383,22 @@ export function BantayChatScreen() {
       setShowNewMessagePill(true);
     }
   }, [activity, messages, reduceMotion, scrollToBottom]);
+
+  useEffect(() => {
+    if (minuteRetryAt === null) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((minuteRetryAt - Date.now()) / 1000));
+      setMinuteRemaining(remaining);
+      if (remaining > 0) return;
+      setMinuteRetryAt(null);
+      setLimit((current) => (current === 'minute' ? 'none' : current));
+      announcedRef.current = null;
+      announce(CHAT_MINUTE_RETRY_READY_COPY);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [minuteRetryAt]);
 
   useEffect(() => {
     const unsubscribe = subscribeNetworkStatus((isOfflineNow) => {
@@ -458,6 +497,8 @@ export function BantayChatScreen() {
           },
         ]);
         if (!retryId && draft === message) setDraft('');
+        setMinuteRetryAt(null);
+        setMinuteRemaining(0);
         if (daily) {
           setLimit('daily');
           announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
@@ -474,9 +515,13 @@ export function BantayChatScreen() {
       let limitAnswer: string | null = null;
       if (result.reason === 'rate_limited') {
         setLimit('minute');
+        setMinuteRetryAt(Date.now() + CHAT_MINUTE_WINDOW_MS);
+        setMinuteRemaining(Math.ceil(CHAT_MINUTE_WINDOW_MS / 1000));
         limitAnswer = CHAT_MINUTE_LIMIT_COPY;
         announceOnce('minute', CHAT_MINUTE_LIMIT_COPY);
       } else if (result.reason === 'daily_limit') {
+        setMinuteRetryAt(null);
+        setMinuteRemaining(0);
         setLimit('daily');
         limitAnswer = CHAT_DAILY_LIMIT_COPY;
         announceOnce('daily', CHAT_DAILY_LIMIT_COPY);
@@ -519,6 +564,8 @@ export function BantayChatScreen() {
     const sessionId = sessionIdRef.current;
     if (!sessionId) {
       setMessages([]);
+      setMinuteRetryAt(null);
+      setMinuteRemaining(0);
       announce(CHAT_CLEARED_COPY);
       return;
     }
@@ -532,6 +579,8 @@ export function BantayChatScreen() {
     setMessages([]);
     setClearFailed(false);
     setLimit('none');
+    setMinuteRetryAt(null);
+    setMinuteRemaining(0);
     announcedRef.current = null;
     announce(CHAT_CLEARED_COPY);
   }, [announceOnce]);
@@ -569,7 +618,9 @@ export function BantayChatScreen() {
     limit === 'daily'
       ? CHAT_DAILY_LIMIT_COPY
       : limit === 'minute'
-        ? CHAT_MINUTE_LIMIT_COPY
+        ? `${CHAT_MINUTE_LIMIT_COPY} You can send again in ${formatBantayChatCountdown(
+            minuteRemaining
+          )}.`
         : null;
   const trimmedDraft = draft.trim();
   const sendDisabled =
@@ -608,16 +659,18 @@ export function BantayChatScreen() {
       ]}
       trailingAction={
         <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={CHAT_ABOUT_LABEL}
-            feedbackType="highlight"
-            onPress={() => setInfoVisible(true)}
-            style={styles.headerAction}
-            testID="bantay-chat-about"
-          >
-            <Info size={20} color={colors.ink} />
-          </Pressable>
+          {hasHistory ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={CHAT_ABOUT_LABEL}
+              feedbackType="highlight"
+              onPress={() => setInfoVisible(true)}
+              style={styles.headerAction}
+              testID="bantay-chat-about"
+            >
+              <Info size={20} color={colors.ink} />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear chat"
@@ -852,14 +905,23 @@ export function BantayChatScreen() {
 
         {messages.map((message, index) => {
           const previousAt = previousUserTimestamp(messages, index);
+          const previousExchangeAt = previousExchangeUserTimestamp(messages, index);
+          const exchangeAt =
+            message.role === 'assistant'
+              ? (previousAt ?? message.createdAt)
+              : message.createdAt;
+          const showsOwnTime =
+            message.role === 'assistant' ||
+            message.status === 'failed' ||
+            !hasAssistantReply(messages, index);
           const showDay =
             message.role === 'user' &&
             (previousAt === undefined || !isSameChatDay(previousAt, message.createdAt));
-          const showTime = shouldShowChatTime(message.createdAt, previousAt);
-          const dayLabel = formatChatDayLabel(message.createdAt);
-          const timeLabel = showTime
-            ? `${dayLabel} at ${formatChatTime(message.createdAt)}`
-            : null;
+          const showTime =
+            showsOwnTime && shouldShowChatTime(exchangeAt, previousExchangeAt);
+          const dayLabel = formatChatDayLabel(exchangeAt);
+          const fullTimeLabel = `${dayLabel} at ${formatChatTime(exchangeAt)}`;
+          const timeLabel = showTime ? fullTimeLabel : null;
 
           if (message.role === 'user') {
             return (
@@ -917,14 +979,15 @@ export function BantayChatScreen() {
                         </Pressable>
                       </View>
                     ) : null}
-                    {message.status === 'failed' && timeLabel ? (
+                    {timeLabel ? (
                       <Text
                         variant="caption"
                         color={colors.textMuted}
                         style={styles.timeCaption}
+                        testID="bantay-chat-time"
                         maxFontSizeMultiplier={TEXT_SCALE}
                       >
-                        {formatChatTime(message.createdAt)}
+                        {formatChatTime(exchangeAt)}
                       </Text>
                     ) : null}
                     {activity?.id === message.id ? (
@@ -967,7 +1030,10 @@ export function BantayChatScreen() {
 
           const sourceTag = formatBantayChatSourceTag(message);
           const { lead, rest } = splitBantayChatLead(message.text);
-          const bullets = formatBantayChatDetail(message.detail);
+          const bullets = [
+            ...formatBantayChatDetail(rest),
+            ...formatBantayChatDetail(message.detail),
+          ].slice(0, 3);
           const showMore = bullets.length > 0;
           const expanded = Boolean(message.detailExpanded);
           const hasCards = Boolean(message.cards?.length);
@@ -1015,7 +1081,7 @@ export function BantayChatScreen() {
                   expanded ? 'expanded' : 'collapsed'
                 }`
               : '',
-            timeLabel ?? '',
+            fullTimeLabel,
           ]
             .filter(Boolean)
             .join(' ');
@@ -1042,15 +1108,6 @@ export function BantayChatScreen() {
                   >
                     {lead}
                   </Text>
-                  {rest ? (
-                    <Text
-                      variant="body"
-                      color={colors.ink}
-                      maxFontSizeMultiplier={TEXT_SCALE}
-                    >
-                      {rest}
-                    </Text>
-                  ) : null}
                   {sourceTag && !hasCards ? renderSourceTag(sourceTag, false) : null}
                   {hasCards ? (
                     <View style={styles.cardSlot}>
@@ -1132,9 +1189,10 @@ export function BantayChatScreen() {
                     variant="caption"
                     color={colors.textMuted}
                     style={styles.timeCaption}
+                    testID="bantay-chat-time"
                     maxFontSizeMultiplier={TEXT_SCALE}
                   >
-                    {formatChatTime(message.createdAt)}
+                    {formatChatTime(exchangeAt)}
                   </Text>
                 ) : null}
               </View>
