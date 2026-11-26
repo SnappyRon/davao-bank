@@ -12,7 +12,6 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Info, MessageCircle, Send, Trash2 } from 'lucide-react-native';
@@ -286,7 +285,6 @@ export function BantayChatScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const reduceMotion = useReducedMotion();
   const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const { showConfirmation, confirmSheet } = useConfirmSheet();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -304,6 +302,7 @@ export function BantayChatScreen() {
     step: BantayChatStepId;
   } | null>(null);
   const [footerHeight, setFooterHeight] = useState(FALLBACK_FOOTER_HEIGHT);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [showNewMessagePill, setShowNewMessagePill] = useState(false);
 
   const scrollViewRef = useRef<ScrollViewInstance>(null);
@@ -346,21 +345,34 @@ export function BantayChatScreen() {
     scrollToBottom(!reduceMotion);
   }, [reduceMotion, scrollToBottom]);
 
-  // KeyboardAvoidingView owns the visible frame; keep the newest line in view
-  // on both keyboard transitions instead of leaving a stale scroll offset.
+  // FeatureScreen translates the composer with Reanimated's keyboard height;
+  // keep the newest line in view on both keyboard transitions instead of
+  // leaving a stale scroll offset.
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const sync = () => {
       if (atBottomRef.current) scrollToBottom(false);
     };
-    const showSub = Keyboard.addListener(showEvent, sync);
-    const hideSub = Keyboard.addListener(hideEvent, sync);
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+      sync();
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+      sync();
+    });
     return () => {
       showSub.remove();
       hideSub.remove();
     };
   }, [scrollToBottom]);
+
+  // The list's bottom inset changes with the keyboard; scroll again after the
+  // new layout commits so the last bubble clears the composer.
+  useEffect(() => {
+    if (keyboardHeight > 0 && atBottomRef.current) scrollToBottom(false);
+  }, [keyboardHeight, scrollToBottom]);
 
   // A taller four-line composer changes the measured footer; keep the last
   // message above it while the customer is already at the bottom.
@@ -641,7 +653,9 @@ export function BantayChatScreen() {
 
   const renderSourceTag = (tag: string, afterCards: boolean) => (
     <View
-      accessible={false}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={tag}
       style={afterCards ? styles.sourceTagAfterCards : undefined}
       testID={afterCards ? 'bantay-chat-source' : undefined}
     >
@@ -660,10 +674,7 @@ export function BantayChatScreen() {
       onScrollViewScroll={handleScroll}
       footerOnLayout={handleFooterLayout}
       footerTestID="bantay-chat-footer"
-      contentContainerStyle={[
-        styles.scrollContent,
-        { paddingBottom: footerHeight + insets.bottom },
-      ]}
+      contentContainerStyle={styles.scrollContent}
       trailingAction={
         <View style={styles.headerActions}>
           {hasHistory ? (
@@ -988,6 +999,8 @@ export function BantayChatScreen() {
                     ) : null}
                     {timeLabel ? (
                       <Text
+                        accessibilityRole="text"
+                        accessibilityLabel={timeLabel}
                         variant="caption"
                         color={colors.textMuted}
                         style={styles.timeCaption}
@@ -1065,20 +1078,10 @@ export function BantayChatScreen() {
             });
           }
 
-          const combinedLabel = [
-            'Bantay says:',
-            message.text,
-            sourceTag ?? '',
-            ...actionItems.map((item) => `${item.label}, button`),
-            showMore
-              ? `${expanded ? CHAT_SHOW_LESS_LABEL : CHAT_SHOW_MORE_LABEL}, ${
-                  expanded ? 'expanded' : 'collapsed'
-                }`
-              : '',
-            fullTimeLabel,
-          ]
-            .filter(Boolean)
-            .join(' ');
+          // A-08: the bubble is a visual container only. Its text, source,
+          // cards, toggles, actions and time are separate screen-reader stops,
+          // so card content is never swallowed by one combined label.
+          const answerLabel = `Bantay says: ${message.text}`;
 
           return (
             <View style={styles.assistantRow} key={message.id}>
@@ -1117,25 +1120,31 @@ export function BantayChatScreen() {
                 <View
                   style={styles.assistantBubble}
                   testID="bantay-chat-answer"
-                  accessible
-                  accessibilityLabel={combinedLabel}
+                  accessible={false}
                 >
-                  <Text
-                    variant="bodyStrong"
-                    color={colors.ink}
-                    maxFontSizeMultiplier={TEXT_SCALE}
+                  <View
+                    accessible
+                    accessibilityRole="text"
+                    accessibilityLabel={answerLabel}
+                    testID="bantay-chat-answer-text"
                   >
-                    {lead}
-                  </Text>
-                  {rest ? (
                     <Text
-                      variant="body"
+                      variant="bodyStrong"
                       color={colors.ink}
                       maxFontSizeMultiplier={TEXT_SCALE}
                     >
-                      {rest}
+                      {lead}
                     </Text>
-                  ) : null}
+                    {rest ? (
+                      <Text
+                        variant="body"
+                        color={colors.ink}
+                        maxFontSizeMultiplier={TEXT_SCALE}
+                      >
+                        {rest}
+                      </Text>
+                    ) : null}
+                  </View>
                   {showMore ? (
                     <Pressable
                       accessibilityRole="button"
@@ -1166,7 +1175,13 @@ export function BantayChatScreen() {
                     </Pressable>
                   ) : null}
                   {showMore && expanded ? (
-                    <View style={styles.detailBlock} testID="bantay-chat-detail">
+                    <View
+                      accessible
+                      accessibilityRole="text"
+                      accessibilityLabel={`More details. ${detailLines.join(' ')}`}
+                      style={styles.detailBlock}
+                      testID="bantay-chat-detail"
+                    >
                       {detailLines.map((detailLine, detailIndex) => (
                         <Text
                           key={`${detailLine}-${detailIndex}`}
@@ -1214,6 +1229,8 @@ export function BantayChatScreen() {
                 </View>
                 {timeLabel ? (
                   <Text
+                    accessibilityRole="text"
+                    accessibilityLabel={timeLabel}
                     variant="caption"
                     color={colors.textMuted}
                     style={styles.timeCaption}

@@ -34,6 +34,7 @@ jest.mock('react-native-reanimated', () => {
     // Used by react-native-gesture-handler's GestureDetector for worklet gestures.
     useEvent: () => () => {},
     useReducedMotion: () => false,
+    useAnimatedKeyboard: () => ({ height: { value: 0 } }),
     // Layout transition builder (chainable); layout animations don't run in Jest.
     LinearTransition: {
       duration() {

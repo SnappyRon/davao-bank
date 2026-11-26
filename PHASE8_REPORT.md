@@ -1027,3 +1027,51 @@ One intermediate run of the first test draft reported `684 passed, 3 failed`: an
 - NOT VERIFIED — hosted application of the amended migration, live RLS, live money suites, Playwright, Maestro, device/VoiceOver and real aal2 staff toggle sessions: no hosted write or live run was made.
 - NOT VERIFIED — mobile/admin UI for the incident banner, staff toggle screens, Inbox titles and Realtime reaction: this fix is backend migration plus its PGlite test.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit back to Backend QA.
+## Phase 8 · Fix — chat composer above the keyboard
+
+Commit: `Phase 8 · Fix — chat composer above the keyboard` (this commit).
+
+Branch `phase-8-chat-keyboard` in `/Users/ronalbert/Personal Projects/davao-bank-chat-keyboard`, from `phase-8-integration` tip `9efeac6`. `npm ci` was run; `apps/mobile/.env` is a symlink to the main checkout and was never read. No new dependency was added.
+
+### Approach and reasoning
+
+- Chose the existing `react-native-reanimated` `useAnimatedKeyboard` path. `FeatureScreen` no longer uses `KeyboardAvoidingView`: the native stack has `headerShown: false` and the custom header lives inside the RN root, so a measured `keyboardVerticalOffset` would pad around a header the keyboard never covers.
+- The sticky footer is `position: absolute; bottom: 0`; an `Animated.View` translates it by `-keyboard.height.value`, so it sits flush above the keyboard. A JS mirror of the final keyboard height lets the `ScrollView` reserve `measured footer height + keyboard height`, keeping the newest bubble visible at one and four composer lines.
+- `onLayout` measures the real footer height, including the 52 pt four-line input. While the keyboard is visible, footer `paddingBottom` is `0`, eliminating the double home-indicator inset; when hidden it restores `Math.max(insets.bottom, spacing.base)`.
+- The body uses `keyboardDismissMode="interactive"` and `keyboardShouldPersistTaps="handled"`. `BantayChatScreen` re-scrolls on keyboard show/hide, keyboard-height change and footer-height change, but only if the customer was already at the bottom.
+- **A-08 (High, Bantay chat)** was folded into this round: the assistant bubble is now `accessible={false}` and only a visual container. Answer text, source tag, card labels, Show more/details, actions and time are separate ordered screen-reader stops. `BantayChatCards` recent-activity labels now include direction, counterparty and time, so card content is no longer omitted by a combined bubble label.
+
+### Audit
+
+Every `FeatureScreen` with a footer inherits the fix. Bottom-input screens: `AddMoneyScreen`, `BantayChatScreen`, `BookAppointmentScreen`, `CashOutScreen`, `ChangePasswordScreen`, `NewServiceRequestScreen`. Button-only footers using the same body/footer contract: `BranchAppointmentsScreen`, `InstallmentCalculatorScreen`, `PayBillsScreen`, `PaymentRequestsScreen`, `ReceiptScreen`, `SavingsGoalsScreen`, `ServiceRequestsScreen`, `TransferScreen`, `TwoStepSetupScreen`.
+
+### Files
+
+`apps/mobile/src/components/FeatureScreen.tsx`, `apps/mobile/src/screens/BantayChatScreen.tsx`, `apps/mobile/src/components/BantayChatCards.tsx`, `apps/mobile/src/__tests__/bantay_chat_screen.test.tsx`, `apps/mobile/src/__tests__/feature_screen_guard.test.tsx`, `tests/setup/mobile-setup.ts`, `docs/agents/STATUS.md`, `PHASE8_REPORT.md`.
+
+### Real check output
+
+```text
+npm run typecheck -> exit 0 (admin, mobile, shared)
+npm run format:check -> Checking formatting... All matched files use Prettier code style!
+npm run lint -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run test:unit -- --runInBand ->
+  Test Suites: 87 passed, 87 total
+  Tests:       825 passed, 825 total
+  Snapshots:   0 total
+  Time:        32.03 s
+npx jest --runInBand apps/mobile/src/__tests__/bantay_chat_screen.test.tsx apps/mobile/src/__tests__/feature_screen_guard.test.tsx ->
+  Test Suites: 2 passed, 2 total
+  Tests:       39 passed, 39 total
+npm run check:copy -> PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+```
+
+An earlier parallel `npm run test:unit`, run while `npm run check:copy` was also active, had one unrelated 5 s timeout in `payee_lookup_review.test.tsx` (`1 failed, 823 passed, 824 total`). The same suite passes in isolation (`3 suites / 40 tests`) and in the serial full run above; no test or guard was weakened to make it pass.
+
+RNTL coverage includes the interactive/handled scroll props, a 336 pt keyboard adding 336 pt to list clearance with footer safe-area padding `0`, and the A-08 ordered stops with card content exposed.
+
+### NOT VERIFIED
+
+- NOT VERIFIED — iPhone/Expo Go software-keyboard check (`Cmd+K`), composer position at one and four lines, Send with the keyboard open, newest-message clearance and home-indicator spacing: the owner directed that the shared simulator and Metro stay free for the owner's 8082 build. No simulator or Metro was used for verification; our 8081 process was stopped and the captain will do the device check after merge.
+- NOT VERIFIED — device VoiceOver ordering and Dynamic Type for the A-08 change; static RNTL assertions only.
+- NOT VERIFIED — hosted writes, live Bantay chat, push/PR and reviewer sign-off. No migration, money-engine change, dependency change, reviewer-owned file edit or `.env` content read.

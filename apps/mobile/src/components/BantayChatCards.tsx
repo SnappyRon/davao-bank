@@ -80,10 +80,7 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
                 key={`activity-${index}`}
                 style={styles.card}
                 accessibilityLabel={`Recent activity. ${items
-                  .map(
-                    (item) =>
-                      `${item.title}, ${spokenAmount(item.amount_centavos, hideBalance)}`
-                  )
+                  .map((item) => spokenActivity(item, hideBalance))
                   .join('. ')}`}
               >
                 <Text
@@ -282,6 +279,18 @@ function spokenAmount(centavos: number, hidden: boolean): string {
   const sign = centavos < 0 ? 'minus ' : '';
   const pesos = Math.round(Math.abs(centavos) / 100).toLocaleString('en-US');
   return `${sign}${pesos} pesos`;
+}
+
+function spokenActivity(item: BantayChatActivityItem, hidden: boolean): string {
+  const direction =
+    item.direction === 'credit' || item.direction === 'incoming'
+      ? 'incoming '
+      : 'outgoing ';
+  const meta = `${item.masked_counterparty} ${formatWhen(item.occurred_at)}`.trim();
+  return `${item.title}, ${direction}${spokenAmount(
+    item.amount_centavos,
+    hidden
+  )}${meta ? `, ${meta}` : ''}`;
 }
 
 function usedPercent(limit: number | undefined, remaining: number | undefined): number {
