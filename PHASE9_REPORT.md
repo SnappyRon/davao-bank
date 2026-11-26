@@ -258,7 +258,7 @@ The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merg
 
 Real check output:
 
-```text
+````text
 npm run test:db
 ✓ 9L biller: seeded card biller display name loses the simulation suffix — [{"name":"Davao Bank Card"}]
 ✓ 9L source: all three card read functions contain only the clean label — [{"name":"admin_get_card_activity","clean":true,"stale":false},{"name":"get_my_card_statement","clean":true,"stale":false},{"name":"get_my_card_transactions","clean":true,"stale":false}]
@@ -319,7 +319,7 @@ npm run test:db
 ✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
 ✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
 630 passed, 0 failed
-```
+````
 
 The 72 lint warnings are pre-existing repository warnings; there are 0 errors and no new warnings in the Stage 9L files. The one console line from the friendly-error test (`[toUserMessage] Original error: permission denied for function get_my_cards`) is expected diagnostic output from a mocked failure.
 
@@ -361,9 +361,9 @@ Time:        79.095 s, estimated 1 m 18 s
 One earlier `npx jest` rerun failed 3 pre-existing RNTL timeout suites, and a concurrent run passed 87/797 with a worker-shutdown warning; the final standalone rerun passed all 87 suites / 797 tests. The 71 lint warnings are pre-existing and none are in the new files. NOT VERIFIED: hosted apply, seed, live suites, Playwright, Maestro, device/VoiceOver and Security/Backend QA sign-off — captain/owner tasks. Out of scope: mobile UI strings containing `simulation` and the seed hook's historical biller lookup were not changed. No push, hosted write, `.env` read, new dependency or money-engine change.
 npx jest --runInBand
 Test Suites: 87 passed, 87 total
-Tests:       811 passed, 811 total
-Snapshots:   0 total
-Time:        31.063 s
+Tests: 811 passed, 811 total
+Snapshots: 0 total
+Time: 31.063 s
 Ran all test suites in 4 projects.
 
 npm run check:copy
@@ -371,7 +371,8 @@ PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
 
 npm run test:db
 630 passed, 0 failed
-```
+
+````
 
 An initial parallel `npx jest` run hit three unrelated 5 s RNTL timeouts; the five affected suites passed in isolation (`5 passed, 5 total` / `31 tests`) and the serial full run passed. The warnings are pre-existing `no-explicit-any` warnings with 0 errors.
 
@@ -410,6 +411,56 @@ Ran all test suites in 4 projects.
 
 npm run check:copy
 PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
-```
+````
 
 The Jest worker warning is a known teardown warning; all suites and tests passed. Routed to `ux-reviewer`. NOT VERIFIED: hosted card RPCs, device/VoiceOver, Maestro, Playwright, owner sign-in and other reviewer sign-offs. No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.
+
+## Merge — phase-8-integration into phase-9-cards-ui (second merge, 2026-11-26)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`, branch `phase-9-cards-ui`. Owner asked for `phase-8-integration` to be merged before the carousel fix. The branch had advanced since `b3ae019`, so `git merge phase-8-integration --no-ff -m "Phase 9 · Merge — phase-8-integration into phase-9-cards-ui"` was run first and committed as `82a68eb` on top of `d01b6cf`.
+
+The merge applied cleanly with no conflicts. It brought in the Phase 8 Bantay chat/explain updates and the Phase 9 card-label migration `supabase/migrations/20261130500000_phase9_cards_labels.sql` plus `scripts/review/pglite-phase9-cards-labels.mjs`; none of those incoming files was edited by this carousel fix. No push, PR, hosted write or `.env` read.
+
+## Fix — card carousel with many accounts (2026-11-26)
+
+Owner screenshot: `customer1` has 15 accounts and therefore 15 cards; the former one-dot-per-card row overflowed off both screen edges.
+
+- `CardsScreen.tsx` adds `MAX_VISIBLE_DOTS = 5`. When a carousel has more than five slides, the dot row is not rendered and the existing `Card X of 15` caption is the page indicator. Five or fewer slides keep the tappable dots, so the existing three-card tests are unchanged.
+- A compact `Choose account` button sits beside the selected-card label/count. It opens the existing `AccountPickerSheet`, filtered to accounts that have a debit card, and selecting one jumps to that card's slide via `goToPage`.
+- The carousel section and the action row are wrapped in one `cardGroup` with `spacing.sm` gap. This removes the former `spacing.xl` gap between the label/dots and the action row.
+- `DigitalCardFace.tsx` replaces the ambiguous two-circle top-right mark with a Lucide `Nfc` glyph labelled `Contactless payment` (testID `card-contactless-mark`). The dev-only Expo gear overlap is ignored per owner.
+- `cards_screen.test.tsx` now backends the account picker with mutable mock accounts and adds: (1) a 15-card case asserting `Card 1 of 15`, no `card-carousel-dots`, no `Go to card` buttons, the picker button and the action row; (2) an account-picker case jumping from `Card 1 of 3` to `Card 2 of 3`. Contactless-mark expectations were updated.
+
+Real check output after the fix:
+
+```text
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+Test Suites: 87 passed, 87 total
+Tests:       823 passed, 823 total
+Snapshots:   0 total
+Time:        39.071 s
+Ran all test suites in 4 projects.
+
+npm run check:copy
+PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+
+npm run test:db
+635 passed, 0 failed
+```
+
+The 71 lint warnings are pre-existing repository warnings with 0 errors. NOT VERIFIED: the 15-account layout on a device, VoiceOver/Dynamic Type, Maestro, Playwright, hosted card RPCs and reviewer sign-off (captain/owner). No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.

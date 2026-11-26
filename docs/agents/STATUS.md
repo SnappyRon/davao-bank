@@ -4,12 +4,20 @@
 
 ## Now
 
-- **Active phase:** Phase 8 · Fix — Show more placement in worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-ui`, branch `phase-8-bantay-chat-ui`. `git merge phase-8-integration --no-edit` fast-forwarded HEAD from `7b2725a` to `3794ff0` before editing. No push, no PR, no hosted writes, no `.env` read, no new dependencies.
-- **Active prompt:** owner screenshot fix — `Show more` only when a non-empty `detail` exists, placed inside the bubble directly after the answer text and before the source tag/actions, toggling to `Show less` with an a11y `expanded` state; action buttons stay at the bubble's bottom. Commit `Phase 8 · Fix — Show more placement` and run the five local checks.
-- **Assigned to:** Backup Development Agent (OpenCode); implementation and all requested local checks complete.
-- **Exact next step:** captain reviews this commit and routes it to `ux-reviewer`; owner/captain verify the bubble layout on device.
-- **Last commit:** `Phase 8 · Fix — Show more placement` (this commit).
-- **Blockers:** none locally. Device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro, Playwright, live SSE/cards and hosted behaviour NOT VERIFIED (captain/owner). No hosted writes, no push, no money/backend contract change.
+- **Active phase:** Phase 9 · card carousel with many accounts on `phase-9-cards-ui` in `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`. `git merge phase-8-integration --no-ff` was committed as `82a68eb` immediately before editing; this fix added no migration and did not edit the incoming `20261130500000_phase9_cards_labels.sql`.
+- **Assigned to:** Backup Development Agent (OpenCode); implementation complete, handed back for captain review and `ux-reviewer`.
+- **Exact next step:** captain verifies this commit and routes it to `ux-reviewer`; owner/captain verify the 15-account layout, VoiceOver and the account-jump flow on device, plus Maestro, Playwright and hosted card RPCs.
+- **Last commit:** `Phase 9 · Fix — card carousel with many accounts` (this commit; hash reported to captain). Preceding merge: `82a68eb`.
+- **Blockers:** none locally. The Expo dev-gear overlap in dev is knowingly ignored. The live `get_my_card_transactions` still has no card-id argument, so activity is separated by server-built credit/debit `type` but cannot distinguish two debit cards. Device, VoiceOver, Dynamic Type, Maestro, Playwright, hosted RPCs and reviewer sign-off NOT VERIFIED (captain/owner). No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit.
+
+### Fix note (2026-11-26, Phase 9 · Fix — card carousel with many accounts)
+
+- Owner screenshot: `customer1` has 15 accounts/cards and the old one-dot-per-card row overflowed both edges. With more than `MAX_VISIBLE_DOTS = 5` slides, the dot row is now omitted and the existing `Card X of 15` caption is the page indicator; five or fewer slides keep the tappable dots.
+- A compact `Choose account` button sits beside the selected-card label/count. It opens the existing `AccountPickerSheet`, filtered to accounts that have a debit card, and taps jump straight to that card's slide.
+- The carousel, its meta row and the action row are now one tight `cardGroup` with `spacing.sm` gap, removing the extra `spacing.xl` gap between the label and the action row.
+- The top-right card icon is now an `Nfc` glyph with accessibility label `Contactless payment` and testID `card-contactless-mark`; the ambiguous two-circle network mark is gone. The dev-only Expo gear overlap is ignored per owner.
+- RNTL adds a 15-card case (no dots, `Card 1 of 15`, picker button present, action row present) and an account-picker jump case (`Card 1 of 3` → `Card 2 of 3`), and updates the contactless-mark expectations.
+- Real checks are recorded in `PHASE9_REPORT.md`. Routed to `ux-reviewer` after captain verification; no backend or money-engine change.
 
 ### Phase 8 · Fix — Show more placement (handoff, 2026-11-26)
 

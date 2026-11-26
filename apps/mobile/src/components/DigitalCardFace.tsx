@@ -1,5 +1,6 @@
 import React from 'react';
 import { BlurView } from 'expo-blur';
+import { Nfc } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import {
   colors,
@@ -42,16 +43,15 @@ function CardBackdrop() {
   );
 }
 
-function NetworkMark() {
+function ContactlessMark() {
   return (
     <View
-      testID="card-network-mark"
+      testID="card-contactless-mark"
       accessibilityRole="image"
-      accessibilityLabel="Generic card network mark"
-      style={styles.networkMark}
+      accessibilityLabel="Contactless payment"
+      style={styles.contactlessMark}
     >
-      <View style={[styles.networkCircle, styles.networkCircleLeft]} />
-      <View style={[styles.networkCircle, styles.networkCircleRight]} />
+      <Nfc size={24} color={colors.textInverse} />
     </View>
   );
 }
@@ -107,7 +107,7 @@ function BrandRow({ frozen }: { frozen: boolean }) {
           Davao Bank
         </Text>
       </View>
-      {frozen ? <View style={styles.frozenSpacer} /> : <NetworkMark />}
+      {frozen ? <View style={styles.frozenSpacer} /> : <ContactlessMark />}
     </View>
   );
 }
@@ -299,28 +299,11 @@ const styles = StyleSheet.create({
     width: 46,
     height: 28,
   },
-  networkMark: {
+  contactlessMark: {
     width: 46,
     height: 28,
+    alignItems: 'flex-end',
     justifyContent: 'center',
-  },
-  networkCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.textInverse,
-    opacity: 0.85,
-  },
-  networkCircleLeft: {
-    position: 'absolute',
-    left: 0,
-  },
-  networkCircleRight: {
-    position: 'absolute',
-    left: 14,
-    backgroundColor: colors.textInverse,
-    opacity: 0.45,
   },
   chip: {
     width: 38,

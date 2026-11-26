@@ -27,6 +27,7 @@ const mockFetchUserProfile = jest.fn();
 const mockFetchCardStatement = jest.fn();
 const mockFetchCardTransactions = jest.fn();
 const mockFetchAccountBalances = jest.fn();
+let mockAccounts: AccountBalance[] = [];
 const mockRevealCardSecrets = jest.fn();
 const mockSetCardFrozen = jest.fn();
 const mockSetCardOnlinePurchases = jest.fn();
@@ -99,19 +100,7 @@ jest.mock('../context/PasswordPromptContext', () => ({
 
 jest.mock('../hooks/useFeatureAccounts', () => ({
   useFeatureAccounts: () => ({
-    accounts: [
-      {
-        account_id: 'acc-1',
-        user_id: 'usr-1',
-        account_number: '1078958921',
-        type: 'savings',
-        currency: 'PHP',
-        status: 'active',
-        balance: 1000000,
-        ledger_entry_count: 1,
-        last_activity_at: null,
-      },
-    ],
+    accounts: mockAccounts,
     accountsLoading: false,
     accountError: null,
     loadAccounts: jest.fn(),
@@ -158,6 +147,7 @@ import { CardDetailScreen } from '../screens/CardDetailScreen';
 import { CardStatementScreen } from '../screens/CardStatementScreen';
 import { SERVICES_ENABLED } from '../screens/MoreServicesScreen';
 import type {
+  AccountBalance,
   CardStatement,
   CreditCardSummary,
   DigitalDebitCard,
@@ -223,10 +213,53 @@ const statement: CardStatement = {
 
 const authorized = { success: true };
 
+const savingsAccount: AccountBalance = {
+  account_id: 'acc-1',
+  user_id: 'usr-1',
+  account_number: '1078958921',
+  type: 'savings',
+  currency: 'PHP',
+  status: 'active',
+  balance: 1000000,
+  ledger_entry_count: 1,
+  last_activity_at: null,
+};
+
+const checkingAccount: AccountBalance = {
+  account_id: 'acc-2',
+  user_id: 'usr-1',
+  account_number: '1078955769',
+  type: 'checking',
+  currency: 'PHP',
+  status: 'active',
+  balance: 500000,
+  ledger_entry_count: 1,
+  last_activity_at: null,
+};
+
+const manyAccounts: AccountBalance[] = Array.from({ length: 15 }, (_, index) => ({
+  ...savingsAccount,
+  account_id: `acc-${index + 1}`,
+  account_number: `107895${String(1000 + index)}`,
+}));
+
+const manyDebitCards: DigitalDebitCard[] = manyAccounts.map((account, index) => {
+  const last4 = account.account_number.slice(-4);
+  return {
+    ...debitCard,
+    id: `debit-many-${index + 1}`,
+    masked_last4: last4,
+    linked_account_id: account.account_id,
+    linked_account_label: `Savings •• ${last4}`,
+    linked_account_last4: last4,
+  };
+});
+
 describe('Phase 9 · Stage 9L — Cards screens', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockHideBalance = false;
+    mockAccounts = [savingsAccount, checkingAccount];
     mockFocusCleanups.length = 0;
     mockAppStateListeners = [];
     jest.spyOn(AppState, 'addEventListener').mockImplementation(((
@@ -321,7 +354,8 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.getByText('Checking •• 5769')).toBeTruthy();
     expect(screen.getByText('Frozen')).toBeTruthy();
     expect(screen.getByTestId('card-frozen-overlay')).toBeTruthy();
-    expect(screen.getAllByTestId('card-network-mark').length).toBe(2);
+    expect(screen.getAllByTestId('card-contactless-mark').length).toBe(2);
+    expect(screen.getAllByLabelText('Contactless payment').length).toBe(2);
     expect(screen.getByTestId('selected-card-label')).toBeTruthy();
     expect(screen.getAllByText('Savings •• 8921').length).toBeGreaterThan(1);
     expect(screen.getByText('Card 1 of 3')).toBeTruthy();
@@ -337,6 +371,38 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.getByTestId('selected-card-label')).toBeTruthy();
     expect(screen.getAllByText('Checking •• 5769').length).toBeGreaterThan(1);
     expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+  });
+
+  it('uses the position label instead of dots when there are more than five cards', async () => {
+    mockFetchMyCards.mockResolvedValue({
+      data: { debit_cards: manyDebitCards, credit_card: null, statements: [] },
+      error: null,
+    });
+    mockAccounts = manyAccounts;
+
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+
+    expect(screen.getByText('Card 1 of 15')).toBeTruthy();
+    expect(screen.queryByTestId('card-carousel-dots')).toBeNull();
+    expect(screen.queryAllByRole('button', { name: /Go to card/ })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Choose account' })).toBeTruthy();
+    expect(screen.getByTestId('card-quick-actions')).toBeTruthy();
+  });
+
+  it('jumps to the matching card from the account picker', async () => {
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    expect(screen.getByText('Card 1 of 3')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose account' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: /Checking •• 5769/ })
+    );
+
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getAllByText('Checking •• 5769').length).toBeGreaterThan(1);
+    expect(screen.queryByRole('button', { name: /Checking •• 5769/ })).toBeNull();
   });
 
   it('uses one 4-button action row and no duplicate service rows or legacy banners', async () => {
