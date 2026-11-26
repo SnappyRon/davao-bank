@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AccessibilityInfo, TextInput, View, StyleSheet } from 'react-native';
+import { AccessibilityInfo, ScrollView, TextInput, View, StyleSheet } from 'react-native';
 import { AlertCircle, ArrowDownUp } from 'lucide-react-native';
 import {
   colors,
@@ -14,7 +14,6 @@ import {
   size,
   typography,
   type FXPair,
-  formatFXRate,
   formatFXAmount,
   convertFXAmount,
 } from '@davao-bank/shared';
@@ -125,6 +124,14 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
       ? formatFXAmount(conversion.resultMinor, outputCurrency)
       : null;
 
+    const rateDisplay2dp =
+      rate != null
+        ? Number(rate).toLocaleString('en-PH', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        : '';
+
     const announceStale = useCallback(() => {
       if (stale && rateDate) {
         AccessibilityInfo.announceForAccessibility(
@@ -180,6 +187,9 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
                 maxFontSizeMultiplier={1.4}
               />
             </View>
+            <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
+              Up to 2 decimal places.
+            </Text>
 
             <View style={styles.swapRow}>
               <View style={styles.swapLine} />
@@ -204,22 +214,25 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
               <Text variant="amount" color={colors.ink} style={styles.inputPrefix}>
                 {outputPrefix}
               </Text>
-              <Text variant="amount" color={colors.ink} style={styles.outputText}>
-                {convertedAmount ?? '—'}
+              <Text
+                variant="amount"
+                color={colors.textSecondary}
+                style={styles.outputText}
+              >
+                {convertedAmount != null
+                  ? Number(convertedAmount).toLocaleString('en-PH', {
+                      minimumFractionDigits: outputCurrency === 'JPY' ? 0 : 2,
+                      maximumFractionDigits: outputCurrency === 'JPY' ? 0 : 2,
+                    })
+                  : '—'}
               </Text>
             </View>
 
-            {amount ? (
-              <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
-                Up to 2 decimal places.
-              </Text>
-            ) : (
-              <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
-                Enter an amount to convert.
-              </Text>
-            )}
-
-            <View style={styles.quickRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickRow}
+            >
               {quickAmounts.map((qa) => (
                 <Pressable
                   key={qa}
@@ -235,20 +248,11 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
                   </Text>
                 </Pressable>
               ))}
-            </View>
+            </ScrollView>
 
-            <View style={styles.rateDateRow}>
-              <Text
-                variant="caption"
-                color={colors.textMuted}
-                style={styles.rateDateText}
-              >
-                Reference rate · {formatRateDate(rateDate)}
-              </Text>
-              <Text variant="caption" color={colors.textMuted} style={styles.rateText}>
-                1 {base} = ₱{formatFXRate(rate, base)}
-              </Text>
-            </View>
+            <Text variant="caption" color={colors.textMuted} style={styles.footnoteText}>
+              Reference rate · {formatRateDate(rateDate)} · 1 {base} = ₱{rateDisplay2dp}
+            </Text>
 
             {stale && rateDate && (
               <View
@@ -359,9 +363,9 @@ const styles = StyleSheet.create({
   },
   quickRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.xs,
-    marginTop: spacing.md,
+    paddingVertical: spacing.xs,
+    paddingRight: spacing.sm,
   },
   quickChip: {
     paddingHorizontal: spacing.sm,
@@ -373,14 +377,9 @@ const styles = StyleSheet.create({
     minHeight: size.touch,
     justifyContent: 'center',
   },
-  rateDateRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  footnoteText: {
     marginTop: spacing.md,
-    gap: spacing.xs,
   },
-  rateDateText: {},
-  rateText: {},
   staleNotice: {
     flexDirection: 'row',
     alignItems: 'center',
