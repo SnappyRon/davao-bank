@@ -380,7 +380,7 @@ export function FloatingKada({
           withSpring(1, motion.spring.pop)
         );
       }
-      showBubble(BANK_INCIDENT_KADA.bubble.en);
+      showBubble(BANK_INCIDENT_KADA.bubble);
       return;
     }
 
@@ -529,7 +529,7 @@ export function FloatingKada({
             accessibilityRole="button"
             accessibilityLabel={
               bankIncident
-                ? BANK_INCIDENT_KADA.mascotLabel.en
+                ? BANK_INCIDENT_KADA.mascotLabel
                 : protective
                   ? 'Bantay, account frozen'
                   : locked

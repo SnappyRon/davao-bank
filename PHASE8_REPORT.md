@@ -1135,3 +1135,44 @@ The 74 lint warnings are the repository's pre-existing `@typescript-eslint/no-ex
 - NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright.
 - NOT VERIFIED — native-speaker review of Filipino/Cebuano copy; UI/UX + Security reviewer sign-off.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.
+
+## Phase 8 · Fix — timeline and trust UI review findings
+
+ux-reviewer rejected `cfda479`/`0b35916` on the merged worktree. This fix addresses all four findings without touching reviewer-owned files, migrations, the money engine, hosted state or the shared simulator.
+
+### Changes
+
+1. **HIGH — no amount bands or thresholds in UI copy.** `apps/mobile/src/utils/bantayTemplates.ts` no longer has `amountBandLabel()` or `₱` band strings. Every generated template is neutral (e.g. `A payment to •• 1234 needed extra confirmation. No money was sent until you confirmed it.`). `stripAmountBands()` removes any already-stored `under/about/over ₱…` text before it reaches the collapsed `eventSummary()` or an expanded explanation in `apps/mobile/src/utils/securityTimeline.ts`.
+2. **MEDIUM — English-only app UI incident copy.** `apps/mobile/src/utils/incidentCopy.ts` now exports plain strings rather than `en/fil/ceb` objects. Callers in `BantayProtectScreen.tsx`, `HomeScreen.tsx`, `FloatingKada.tsx`, `FrozenMoneyGate.tsx` and `InboxScreen.tsx` were updated. Chat keeps language-aware copy in its own frozen service strings.
+3. **MEDIUM — one bulk review action.** `BantaySecurityScreen.tsx` uses `markEventRpc()` directly for the bulk path: one `markingAllReviewed` busy state, sequential calls, no per-item toast or reload, one `load()` and one aggregate toast (`Marked N as reviewed.` or `Marked N as reviewed. M could not be marked.`). A ref prevents a second submission while busy.
+4. **LOW — one accessibility string.** `SecurityTimelineRow.tsx` exports `ACTION_NEEDED_LABEL = 'Action needed'` and reuses it for the visible pill and the row's accessibility label.
+
+### Tests
+
+- `apps/mobile/src/__tests__/securityTimeline.test.ts`: collapsed summary with an `amount_band` fact contains no `₱`/band words; every `BANTAY_TEMPLATES` entry is band-free; stored AI explanation bands are stripped.
+- `apps/mobile/src/__tests__/bantay_security_screen.test.tsx`: one reload and one toast for success; one aggregate partial-failure toast; one busy state held across sequential calls; updated `Action needed` a11y label and neutral payment copy.
+- `apps/mobile/src/__tests__/security_activity_screen.test.tsx`: updated `Action needed` a11y label.
+- `apps/mobile/src/__tests__/bank_incident_ui.test.tsx`: asserts app UI incident copy has no `en/fil/ceb` variants.
+
+### Real post-fix checks
+
+```text
+npm run typecheck  -> exit 0 (admin, mobile, shared)
+npm run lint       -> ✖ 74 problems (0 errors, 74 warnings)
+npm run format:check -> initially 4 changed files flagged; npx prettier --write on those files, then
+                        All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 94 passed, 94 total
+                        Tests:       950 passed, 950 total
+                        Snapshots:   0 total
+npm run test:db    -> 692 passed, 0 failed
+npm run check:copy -> PASS Copy audit clean across 204 files (18 justified allowlist match(es)).
+```
+
+The 74 lint warnings are unchanged, pre-existing style warnings; there are no errors. No test guard, migration, money rule or security check was weakened.
+
+### NOT VERIFIED — fix
+
+- NOT VERIFIED — `ux-reviewer` re-review/sign-off.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright.
+- NOT VERIFIED — live incident start/end, admin aal2 toggle, hosted `BANK_PAUSED` enforcement and Realtime notifications.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.

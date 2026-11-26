@@ -487,13 +487,11 @@ describe('BantaySecurityScreen', () => {
       await expandRow(/Payment review required, 1 event/);
       expect(screen.getAllByTestId('bantay-timeline-detail')).toHaveLength(1);
       expect(
-        screen.getByText(
-          /A payment of about ₱5,000–₱10,000 to •• 1234 needed extra confirmation/
-        )
+        screen.getByText(/A payment to •• 1234 needed extra confirmation/)
       ).toBeTruthy();
       expect(
         screen.getByRole('button', {
-          name: /New device sign-in, 1 event, Needs action, Expand/,
+          name: /New device sign-in, 1 event, Action needed, Expand/,
         })
       ).toBeTruthy();
     });
@@ -687,9 +685,7 @@ describe('BantaySecurityScreen', () => {
 
       await expandRow(/Payment review required, 1 event/);
       expect(
-        screen.getByText(
-          /A payment of about ₱5,000–₱10,000 to •• 1234 needed extra confirmation/
-        )
+        screen.getByText(/A payment to •• 1234 needed extra confirmation/)
       ).toBeTruthy();
       expect(screen.getByText('Bantay')).toBeTruthy();
       expect(screen.queryByText('Explained by Bantay AI')).toBeNull();
@@ -795,7 +791,18 @@ describe('BantaySecurityScreen', () => {
       expect(mockToastShow).toHaveBeenCalledWith('Reported activity');
     });
 
-    it('marks every attention event as reviewed through the existing confirm path', async () => {
+    const timelineLoadCount = () =>
+      mockRpc.mock.calls.filter(([fn]) => fn === 'get_security_timeline').length;
+
+    const confirmMarkAll = async () => {
+      await fireEvent.press(screen.getByTestId('mark-all-reviewed'));
+      expect(screen.getByText('Mark all as reviewed?')).toBeTruthy();
+      await fireEvent.press(
+        screen.getAllByRole('button', { name: 'Mark as reviewed' })[0]
+      );
+    };
+
+    it('marks every attention event as reviewed with one reload and one toast', async () => {
       setTimeline([mockEvents[0], mockEvents[1]]);
       mockRpc.mockImplementation((fn: string) => {
         if (fn === 'get_security_timeline') {
@@ -809,11 +816,9 @@ describe('BantaySecurityScreen', () => {
 
       await render(<BantaySecurityScreen />);
       expect(await screen.findByText('Security timeline')).toBeTruthy();
-      await fireEvent.press(screen.getByRole('button', { name: 'Mark all as reviewed' }));
-      expect(screen.getByText('Mark all as reviewed?')).toBeTruthy();
-      await fireEvent.press(
-        screen.getAllByRole('button', { name: 'Mark as reviewed' })[0]
-      );
+      const loadsBefore = timelineLoadCount();
+
+      await confirmMarkAll();
 
       await waitFor(() =>
         expect(mockRpc).toHaveBeenCalledWith('mark_event', {
@@ -826,6 +831,85 @@ describe('BantaySecurityScreen', () => {
           p_event_id: 'evt-2',
           p_status: 'confirmed_me',
         })
+      );
+      await waitFor(() =>
+        expect(mockToastShow).toHaveBeenCalledWith('Marked 2 as reviewed.')
+      );
+      expect(mockToastShow).toHaveBeenCalledTimes(1);
+      expect(timelineLoadCount()).toBe(loadsBefore + 1);
+    });
+
+    it('aggregates partial failures into one toast and one reload', async () => {
+      setTimeline([mockEvents[0], mockEvents[1]]);
+      mockRpc.mockImplementation((fn: string, params?: { p_event_id?: string }) => {
+        if (fn === 'get_security_timeline') {
+          return Promise.resolve({ data: [mockEvents[0], mockEvents[1]], error: null });
+        }
+        if (fn === 'mark_event') {
+          return params?.p_event_id === 'evt-1'
+            ? Promise.resolve({ data: null, error: { message: 'database detail' } })
+            : Promise.resolve({ data: { success: true }, error: null });
+        }
+        return Promise.resolve({ data: DEFAULT_SETTINGS, error: null });
+      });
+
+      await render(<BantaySecurityScreen />);
+      expect(await screen.findByText('Security timeline')).toBeTruthy();
+      const loadsBefore = timelineLoadCount();
+
+      await confirmMarkAll();
+
+      await waitFor(() =>
+        expect(mockToastShow).toHaveBeenCalledWith(
+          'Marked 1 as reviewed. 1 could not be marked.'
+        )
+      );
+      expect(mockToastShow).toHaveBeenCalledTimes(1);
+      expect(timelineLoadCount()).toBe(loadsBefore + 1);
+      expect(mockToastShow).not.toHaveBeenCalledWith('Confirmed as you');
+    });
+
+    it('shows one busy state until all sequential calls finish', async () => {
+      setTimeline([mockEvents[0], mockEvents[1]]);
+      let resolveFirst!: (value: unknown) => void;
+      const firstMark = new Promise((resolve) => {
+        resolveFirst = resolve;
+      });
+      mockRpc.mockImplementation((fn: string, params?: { p_event_id?: string }) => {
+        if (fn === 'get_security_timeline') {
+          return Promise.resolve({ data: [mockEvents[0], mockEvents[1]], error: null });
+        }
+        if (fn === 'mark_event') {
+          return params?.p_event_id === 'evt-1'
+            ? firstMark
+            : Promise.resolve({ data: { success: true }, error: null });
+        }
+        return Promise.resolve({ data: DEFAULT_SETTINGS, error: null });
+      });
+
+      await render(<BantaySecurityScreen />);
+      expect(await screen.findByText('Security timeline')).toBeTruthy();
+      await confirmMarkAll();
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId('mark-all-reviewed').props.accessibilityState.busy
+        ).toBe(true)
+      );
+      expect(screen.getByTestId('mark-all-reviewed').props.accessibilityLabel).toBe(
+        'Marking as reviewed'
+      );
+      expect(mockToastShow).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveFirst({ data: { success: true }, error: null });
+      });
+
+      await waitFor(() =>
+        expect(mockToastShow).toHaveBeenCalledWith('Marked 2 as reviewed.')
+      );
+      expect(screen.getByTestId('mark-all-reviewed').props.accessibilityState.busy).toBe(
+        false
       );
     });
   });

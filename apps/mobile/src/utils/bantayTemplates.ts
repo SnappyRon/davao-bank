@@ -25,43 +25,36 @@ export interface TemplateFacts {
   [key: string]: unknown;
 }
 
-export function amountBandLabel(band?: string): string {
-  switch (band) {
-    case 'under_1000':
-      return 'under ₱1,000';
-    case '1000_5000':
-      return 'about ₱1,000–₱5,000';
-    case '5000_10000':
-      return 'about ₱5,000–₱10,000';
-    case 'over_10000':
-      return 'over ₱10,000';
-    default:
-      return '';
-  }
+/**
+ * Trust spec global rule 3: no bands, thresholds or detection details may
+ * reach user-facing security copy. This removes any band phrasing that may
+ * already be stored on an older event explanation before it is displayed.
+ */
+export function stripAmountBands(text: string): string {
+  return text
+    .replace(/\s+(?:of\s+)?(?:under|about|over)\s+₱[\d,]+(?:\s*[–-]\s*₱[\d,]+)?\b/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
-function paymentPhrases(facts: TemplateFacts): { amount: string; payee: string } {
-  const band = amountBandLabel(facts.amount_band);
+function paymentPhrases(facts: TemplateFacts): { payee: string } {
   let payee = 'a payee';
   if (facts.payee_suffix && facts.payee_suffix !== 'none') {
     payee = `•• ${facts.payee_suffix}`;
   } else if (facts.to_account_number) {
     payee = `•• ${facts.to_account_number.slice(-4)}`;
   }
-  return {
-    amount: band ? ` of ${band}` : '',
-    payee,
-  };
+  return { payee };
 }
 
 export const BANTAY_TEMPLATES: Record<TemplateKind, (facts: TemplateFacts) => string> = {
   risky_payment_challenged: (facts) => {
-    const { amount, payee } = paymentPhrases(facts);
-    return `A payment${amount} to ${payee} needed extra confirmation. No money was sent until you confirmed it.`;
+    const { payee } = paymentPhrases(facts);
+    return `A payment to ${payee} needed extra confirmation. No money was sent until you confirmed it.`;
   },
   risky_payment_confirmed: (facts) => {
-    const { amount, payee } = paymentPhrases(facts);
-    return `You confirmed a payment${amount} to ${payee} after an extra check. No further action is needed.`;
+    const { payee } = paymentPhrases(facts);
+    return `You confirmed a payment to ${payee} after an extra check. No further action is needed.`;
   },
   risky_payment_warning: () => 'A payment looked unusual and Bantay showed a warning.',
   new_device: () =>
@@ -88,7 +81,7 @@ export function bantayTemplate(kind: string, facts?: TemplateFacts | null): stri
   const template = Object.prototype.hasOwnProperty.call(BANTAY_TEMPLATES, kind)
     ? BANTAY_TEMPLATES[kind as TemplateKind]
     : BANTAY_TEMPLATES.unknown_event;
-  return template(safeFacts);
+  return stripAmountBands(template(safeFacts));
 }
 
 export function bantayEventTitle(kind: string): string {

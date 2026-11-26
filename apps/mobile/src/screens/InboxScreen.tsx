@@ -94,8 +94,8 @@ const TYPE_TITLES: Record<string, string> = {
 };
 
 export function notificationTitle(type: string | null): string {
-  if (isIncidentStart(type)) return BANK_INCIDENT_INBOX.start.title.en;
-  if (isIncidentEnd(type)) return BANK_INCIDENT_INBOX.end.title.en;
+  if (isIncidentStart(type)) return BANK_INCIDENT_INBOX.start.title;
+  if (isIncidentEnd(type)) return BANK_INCIDENT_INBOX.end.title;
   return (type && TYPE_TITLES[type]) || 'Account update';
 }
 
@@ -473,9 +473,9 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
               const time = formatNotificationTime(item.created_at);
               const { icon, bg } = notificationIcon(item.type);
               const message = isIncidentStart(item.type)
-                ? BANK_INCIDENT_INBOX.start.message.en
+                ? BANK_INCIDENT_INBOX.start.message
                 : isIncidentEnd(item.type)
-                  ? BANK_INCIDENT_INBOX.end.message.en
+                  ? BANK_INCIDENT_INBOX.end.message
                   : item.message;
               const a11yLabel = [item.read ? null : 'Unread', title, message, time]
                 .filter(Boolean)

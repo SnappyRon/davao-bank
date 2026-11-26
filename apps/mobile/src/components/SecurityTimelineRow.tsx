@@ -20,6 +20,9 @@ import { Text } from './Text';
 
 const MAX_TEXT_SCALE = 1.4;
 
+/** One string for both the visible status pill and its VoiceOver label. */
+export const ACTION_NEEDED_LABEL = 'Action needed';
+
 function renderTimelineIcon(kind: string) {
   switch (kind) {
     case 'risky_payment_challenged':
@@ -66,7 +69,7 @@ export function SecurityTimelineRow({
   const accessibilityLabel = [
     group.title,
     `${group.count} ${eventWord}`,
-    group.needsAttention ? 'Needs action' : null,
+    group.needsAttention ? ACTION_NEEDED_LABEL : null,
     expanded ? 'Collapse' : 'Expand',
     time,
   ]
@@ -130,7 +133,7 @@ export function SecurityTimelineRow({
                 color={colors.orangeText}
                 maxFontSizeMultiplier={MAX_TEXT_SCALE}
               >
-                Action needed
+                {ACTION_NEEDED_LABEL}
               </Text>
             </View>
           ) : null}

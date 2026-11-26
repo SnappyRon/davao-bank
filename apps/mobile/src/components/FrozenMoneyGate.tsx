@@ -33,7 +33,7 @@ export function FrozenMoneyGate({
   onReadNotice,
 }: FrozenMoneyGateProps) {
   const title = bankIncidentActive
-    ? BANK_INCIDENT_MONEY_GATE.title.en
+    ? BANK_INCIDENT_MONEY_GATE.title
     : PROTECTIVE_FREEZE_TITLE;
 
   if (bankIncidentActive) {
@@ -54,11 +54,11 @@ export function FrozenMoneyGate({
             </Text>
           </View>
           <Text variant="body" color={colors.ink}>
-            {BANK_INCIDENT_MONEY_GATE.body.en}
+            {BANK_INCIDENT_MONEY_GATE.body}
           </Text>
           <Button
-            title={BANK_INCIDENT_MONEY_GATE.link.en}
-            accessibilityLabel={BANK_INCIDENT_MONEY_GATE.link.en}
+            title={BANK_INCIDENT_MONEY_GATE.link}
+            accessibilityLabel={BANK_INCIDENT_MONEY_GATE.link}
             variant="secondary"
             onPress={onReadNotice}
           />

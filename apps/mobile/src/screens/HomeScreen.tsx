@@ -138,7 +138,7 @@ export function HomeScreen({
   useEffect(() => {
     if (typeof AccessibilityInfo.announceForAccessibility !== 'function') return;
     if (bankIncidentActive) {
-      AccessibilityInfo.announceForAccessibility(BANK_INCIDENT_NOTICE.en);
+      AccessibilityInfo.announceForAccessibility(BANK_INCIDENT_NOTICE);
     } else if (isFrozen) {
       AccessibilityInfo.announceForAccessibility(PROTECTIVE_FREEZE_BODY);
     }
@@ -148,7 +148,7 @@ export function HomeScreen({
     if (isLocked || isFrozen || bankIncidentActive) {
       toast.show(
         bankIncidentActive
-          ? BANK_INCIDENT_HOME_BANNER.title.en
+          ? BANK_INCIDENT_HOME_BANNER.title
           : isFrozen
             ? PROTECTIVE_FREEZE_HOME_TITLE
             : 'Account locked — Unlock in Bantay',
@@ -470,7 +470,7 @@ export function HomeScreen({
             accessible
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
-            accessibilityLabel={`${BANK_INCIDENT_HOME_BANNER.title.en}. ${BANK_INCIDENT_HOME_BANNER.body.en}`}
+            accessibilityLabel={`${BANK_INCIDENT_HOME_BANNER.title}. ${BANK_INCIDENT_HOME_BANNER.body}`}
             testID={BANK_INCIDENT_BANNER_TEST_ID}
           >
             <View style={styles.freezeHeader}>
@@ -481,15 +481,15 @@ export function HomeScreen({
                 accessibilityRole="header"
                 maxFontSizeMultiplier={1.4}
               >
-                {BANK_INCIDENT_HOME_BANNER.title.en}
+                {BANK_INCIDENT_HOME_BANNER.title}
               </Text>
             </View>
             <Text variant="caption" color={colors.ink} maxFontSizeMultiplier={1.4}>
-              {BANK_INCIDENT_HOME_BANNER.body.en}
+              {BANK_INCIDENT_HOME_BANNER.body}
             </Text>
             <Button
-              title={BANK_INCIDENT_HOME_BANNER.action.en}
-              accessibilityLabel={BANK_INCIDENT_HOME_BANNER.action.en}
+              title={BANK_INCIDENT_HOME_BANNER.action}
+              accessibilityLabel={BANK_INCIDENT_HOME_BANNER.action}
               maxFontSizeMultiplier={1.4}
               onPress={() => navigation.navigate('BantayChat')}
             />
