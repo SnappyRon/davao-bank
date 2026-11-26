@@ -14,7 +14,7 @@ describe('bank incident client', () => {
     expect(BANK_INCIDENT_NOTIFICATIONS.paused).toEqual({
       type: 'bank_incident',
       title: 'Transfers are paused',
-      body: "We've paused all transfers while we check a security issue. Your balance is safe and visible. Davao Bank will never ask you to move your money.",
+      body: 'Davao Bank is checking an issue across the app. Outgoing money is paused for everyone. Your balance is unchanged. We will never ask you to move money.',
     });
     expect(BANK_INCIDENT_NOTIFICATIONS.resolved.type).toBe('bank_incident_resolved');
     expect(BANK_INCIDENT_NOTIFICATIONS.resolved.title).toBe('Transfers are back on');
@@ -69,7 +69,8 @@ describe('bank incident client', () => {
     const result = await getBankStatus(clientWithRpc(rpc));
     expect(result).toEqual({
       data: null,
-      error: 'Transfers are paused while we check a security issue. Your money is safe.',
+      error:
+        'Davao Bank is checking an issue across the app. Outgoing money is paused for everyone. Your balance is unchanged. We will never ask you to move money.',
     });
   });
 });

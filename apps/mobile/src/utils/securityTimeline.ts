@@ -4,6 +4,17 @@ import { bantayEventTitle, bantayTemplate } from './bantayTemplates';
 export const TIMELINE_PREVIEW_ROWS = 5;
 export const TIMELINE_PAGE_SIZE = 20;
 
+/** Settings changes older than this are history, not something to act on. */
+export const ACTIONABLE_EVENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const LOCK_EVENT_KINDS = new Set(['account_locked', 'protective_lock']);
+const SETTINGS_EVENT_KINDS = new Set([
+  'mfa_changed',
+  'password_changed',
+  'limit_changed',
+  'new_device',
+]);
+
 export type SecurityActivityFilter = 'all' | 'needs' | 'signins' | 'payments' | 'account';
 
 export const SECURITY_ACTIVITY_FILTERS: ReadonlyArray<{
@@ -49,6 +60,40 @@ export function formatEventTime(isoString: string): string {
   }
 }
 
+export function eventTimeMs(event: SecurityEvent): number {
+  const time = new Date(event.created_at).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
+/**
+ * An event is actionable only while it is unresolved and still within its
+ * review window. Lock events resolved by a later unlock are never actionable.
+ */
+export function isEventActionable(
+  event: SecurityEvent,
+  events: SecurityEvent[],
+  now: number = Date.now()
+): boolean {
+  if (event.status !== 'open') return false;
+  if (LOCK_EVENT_KINDS.has(event.kind)) {
+    const unlockedAfter = events.some(
+      (candidate) =>
+        candidate.kind === 'account_unlocked' &&
+        eventTimeMs(candidate) >= eventTimeMs(event)
+    );
+    if (unlockedAfter) return false;
+  }
+  if (SETTINGS_EVENT_KINDS.has(event.kind)) {
+    if (now - eventTimeMs(event) >= ACTIONABLE_EVENT_WINDOW_MS) return false;
+  }
+  return true;
+}
+
+/** Short, kind-based one-line summary: never the stored long AI explanation. */
+export function eventSummary(event: SecurityEvent): string {
+  return bantayTemplate(event.kind, event.facts);
+}
+
 /**
  * Consecutive events of the same kind on the same local calendar day become
  * one row. Input is always newest-first; grouping never reorders the feed.
@@ -67,8 +112,10 @@ export function groupSecurityEvents(events: SecurityEvent[]): SecurityTimelineGr
       previous.events.push(event);
       // `latest` stays the first (newest) event in the sorted feed.
       previous.count = previous.events.length;
-      previous.needsAttention = previous.needsAttention || event.status === 'open';
-      if (!previous.openEvent && event.status === 'open') previous.openEvent = event;
+      if (isEventActionable(event, sorted)) {
+        previous.needsAttention = true;
+        if (!previous.openEvent) previous.openEvent = event;
+      }
       continue;
     }
 
@@ -80,12 +127,12 @@ export function groupSecurityEvents(events: SecurityEvent[]): SecurityTimelineGr
       kind: event.kind,
       dayKey,
       title: baseTitle,
-      summary: explanation,
+      summary: eventSummary(event),
       explanation,
       explanationSource: event.explanation_source,
       count: 1,
-      needsAttention: event.status === 'open',
-      openEvent: event.status === 'open' ? event : null,
+      needsAttention: isEventActionable(event, sorted),
+      openEvent: isEventActionable(event, sorted) ? event : null,
       latest: event,
       events: [event],
     });

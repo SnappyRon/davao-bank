@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { toUserMessage } from '../utils/errors';
+import { BANK_PAUSED_MESSAGE, toUserMessage } from '../utils/errors';
 
+/** Public, caller-scoped incident status returned by `get_bank_status()`. */
 export interface BankStatus {
   active: boolean;
   started_at: string | null;
@@ -11,8 +12,8 @@ export interface BankIncidentToggleResult extends BankStatus {
   notified_customers: number;
 }
 
-export const BANK_INCIDENT_PAUSE_BODY =
-  "We've paused all transfers while we check a security issue. Your balance is safe and visible. Davao Bank will never ask you to move your money.";
+// One canonical customer-facing pause notice, from the frozen trust spec.
+export const BANK_INCIDENT_PAUSE_BODY = BANK_PAUSED_MESSAGE;
 export const BANK_INCIDENT_RESOLVED_BODY =
   'Transfers are back on. You can send money again.';
 

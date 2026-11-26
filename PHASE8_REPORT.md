@@ -770,6 +770,90 @@ npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allow
 - NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
 
+## Merge — phase-8-integration (bank incident backend) into Stage 8X UI
+
+Merge commit: `Phase 8 · Merge — phase-8-integration (bank incident backend)`. Parents: `0b35916` (Stage 8X trust screen + incident-mode UI) and `23ae91e` (`Phase 8 · Merge — bank incident mode backend`). Owner reports migration `20261202000000_bank_incident_mode.sql` is LIVE on hosted; no hosted write was made in this worktree and no shared simulator was used.
+
+Four files conflicted. `packages/shared/src/supabase/bankIncident.ts` keeps the backend's `BankStatus`, `BankIncidentToggleResult`, `getBankStatus()`, `adminStartIncident({ reasonPublic, reasonInternal })`, `adminEndIncident(note)` and the `BANK_INCIDENT_NOTIFICATIONS` shape; the Stage 8X comment and error handling style were retained where compatible. `packages/shared/src/utils/errors.ts` keeps the Stage 8X error-`code` detection and exact frozen §2.1 copy, and now also recognises the backend's `transfers are paused` text. To avoid two competing messages, `BANK_PAUSED_MESSAGE` is exported once from `errors.ts`; `BANK_INCIDENT_PAUSE_BODY`, the mobile `BANK_INCIDENT_NOTICE.en` and the integration-side tests all reference that single string. `docs/agents/STATUS.md` and `PHASE8_REPORT.md` preserve both parents' handoffs and add this note.
+
+The live migration's stored notification body still uses the backend's shorter wording; this client uses the frozen trust-spec copy for all customer-facing `BANK_PAUSED` and incident UI strings, as directed. No migration was edited.
+
+The real post-merge check output is appended to the Log in `docs/agents/STATUS.md` and repeated in the final handoff. Both parents' full reports are preserved verbatim below.
+
+## Phase 8 · Fix — security timeline attention and truncation
+
+Commit: `Phase 8 · Fix — security timeline attention and truncation` (this commit). `git merge phase-8-integration --no-edit` fast-forwarded HEAD to `0115265` (`Phase 9 · Merge — phase-9-cards-ui (carousel fix)`) before editing.
+
+The owner screenshot showed three problems: the `Needs action` pill competed with the title and clipped it, the one-line summary reused the stored long AI text (`multi-factor authentication…`), and resolved or stale events remained actionable. `SecurityTimelineRow` now wraps the title to two lines and places status below the right-hand time as a small coloured dot plus `Action needed`. The summary always comes from `eventSummary()`, which calls the shared kind template; the stored AI text is shown only in the expanded detail.
+
+`isEventActionable()` in `securityTimeline.ts` now requires an unresolved `open` event. Lock and protective-lock events resolved by a later unlock are history. Two-step, device, password and limit events older than 24 hours go to `Earlier`; everything resolved or expired stays in `Earlier`. Consecutive same-kind same-day events are grouped in both sections, so the attention area can show `Two-step verification updated ×2`. Group actions still target the newest open event and use the existing `confirmed_me` / `reported_not_me` RPCs.
+
+`Mark all as reviewed` is a text button under the attention section. It opens the existing confirm sheet and, on confirmation, calls the existing per-event `confirmed_me` path for every actionable event; no backend was added. The plain `Have a question? Ask Bantay.` caption became a grouped tappable row with the Kada avatar, chevron and `Ask Bantay, Questions about your security` accessibility label, navigating to `BantayChat`.
+
+New `securityTimeline.test.ts` covers template-only summaries, actionable vs resolved events, 24-hour expiry, later-unlock resolution and attention grouping. RNTL suites cover the new status label, grouped counts, one-row-at-a-time expansion and bulk review. 44 pt targets, `accessibilityState={{ expanded }}` and `maxFontSizeMultiplier={1.4}` remain in place.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [3 in touched files are pre-existing]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 88 passed, 88 total
+                      Tests:       829 passed, 829 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 200 files (18 justified allowlist match(es)).
+```
+
+The first full Jest pass after the fixture edit showed one timing-dependent grouping failure; the device fixture was moved to a deterministic 10-minute-old timestamp and the rerun above passed.
+
+### NOT VERIFIED — security timeline attention and truncation
+
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt and Maestro rendering: no simulator or device run was made.
+- NOT VERIFIED — hosted confirm/lock RPCs and live Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
+- NOT VERIFIED — `Mark all as reviewed` with a partially failing batch: the existing per-event path is reused; no new atomic bulk RPC exists.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer`.
+
+## Phase 8 · Stage 8X — trust screen and incident mode UI
+
+Commit: `Phase 8 · Stage 8X — trust screen and incident mode UI` (this commit), on top of `cfda479` (`Phase 8 · Fix — security timeline attention and truncation`). `phase-8-integration` (`0115265`) was already an ancestor; no merge was needed.
+
+Source copy is the frozen `phase-8-bantay-chat-design` spec read with `git show ...:docs/specs/phase-8-bantay-trust-content.md`. The incident backend is **not landed in this repo**: this stage codes client-side against `get_bank_status()`, `admin_start_incident`, `admin_end_incident` and `BANK_PAUSED` using the contract from `../davao-bank-incident`, with mocks in tests. No hosted call or write was made.
+
+### What was implemented
+
+- `BantayProtectScreen` renders the exact intro, six sections and footer. Section bodies are ≤40 words, headings are plain, and the capstone/no-deposit-insurance footer is always visible without scrolling past the sections. No guarantees, thresholds, internal event kinds, ETAs or invented timing appear in the copy.
+- New `BantayProtect` route is registered in `App.tsx`; entry rows were added to the Bantay security center and the Bantay chat info sheet, both with `getByRole`-friendly labels.
+- `packages/shared/src/supabase/bankIncident.ts` adds typed read-only status and admin toggle wrappers with the RPC argument names from the backend contract; exported from the barrel. `toUserMessage()` now inspects an error `code` as well as its message and maps `BANK_PAUSED` to the exact frozen §2.1 notice.
+- `apps/mobile/src/utils/incidentCopy.ts` is the single app-owned source for §1 and §2 strings. It supports both spec notification types (`bantay_bank_incident_start` / `bantay_bank_incident_end`) and backend types (`bank_incident` / `bank_incident_resolved`). The mandatory anti-scam sentence appears once per incident message, with Filipino and Cebuano forms supplied.
+- One `BankIncidentProvider` reads status on mount, refreshes on focus and refreshes on caller-scoped notification INSERTs. A failing or unavailable RPC resolves to inactive, so an unverified incident notice is never shown.
+- Precedence is bank incident → personal protective freeze → ordinary lock → idle. Home shows a separate `bank-incident-banner` alert with the fixed title/body/`What this means` action and disables all six tiles; Kada shows the incident bubble with `Dismiss` and `Ask Bantay` only; Inbox shows new start/end rows that route to `BantayChat` and never overwrite `bantay_protective_lock` history.
+- Transfer, Pay bills, Cash out, Scheduled payments, Payment requests, QR hub and Add money all render the bank-incident money gate before any account read or money RPC. The gate has `testID="bank-incident-money-gate"`, `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, no primary action and `Read the notice` → `BantayChat`. Add money now also has the personal-freeze gate it previously lacked.
+- 44 pt touch targets, VoiceOver labels, `accessibilityState={{ expanded }}` where already used and `maxFontSizeMultiplier={1.4}` are preserved.
+
+### Real command output
+
+Final local checks, run from the worktree root:
+
+```text
+npm run typecheck -> exit 0
+npm run lint      -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 89 passed, 89 total
+                        Tests:       840 passed, 840 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 204 files (18 justified allowlist match(es)).
+```
+
+A non-serial `npx jest` pass before the final rerun hit worker-contention timeouts (13 failures in 8 unrelated suites, including `fx_rates_screen`, `profile_confirmation`, `bantay_security_screen` and `bantay_chat_screen`). The same suites pass in the serial full run above and target suites also pass in isolation; no test guard was weakened.
+
+New/updated RNTL coverage: six-section content and forbidden-phrase audit, fixed money-gate copy with no unlock action, one anti-scam sentence per incident message, `BANK_PAUSED` mapping, incident Inbox titles, no account/money RPC while the incident is active, focus refresh, Realtime notice refresh, and both new guide entry links.
+
+### NOT VERIFIED — Stage 8X
+
+- NOT VERIFIED — live incident mode: `get_bank_status()`, `admin_start_incident`, `admin_end_incident` and `BANK_PAUSED` are mocked until be-opencode lands the backend. No hosted call or write was made.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering; no simulator or device run was made.
+- NOT VERIFIED — §2.7 admin confirm dialogs and §3 eight curated KB answers: not in this build brief and not implemented.
+- NOT VERIFIED — Filipino and Cebuano incident strings by a native speaker; owner/captain review requested before release.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to UI/UX + Security reviewers.
+
 ## Phase 8 · Fix — chat quota counts only AI answers
 
 Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, on top of `32ebf63 Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`. Commit title: `Phase 8 · Fix — chat quota counts only AI answers`.
@@ -897,6 +981,7 @@ The 71 lint warnings are pre-existing (0 errors, none introduced by this stage).
 - NOT VERIFIED — real Gemini behaviour, live SSE/cards, hosted quota, RLS proof and incident notice against a hosted active status. All model and status calls were mocked.
 - NOT VERIFIED — device, Maestro, VoiceOver, Dynamic Type, `Show more` UI and the incident alert rendering on a real device.
 - NOT VERIFIED — security, AI and UX reviewer sign-off. No push and no PR were made.
+
 ## Phase 8 · Stage 8W — bank-wide emergency freeze (backend)
 
 Commit: `Phase 8 · Stage 8W — bank-wide emergency freeze (backend)` (this commit), on worktree `/Users/ronalbert/Personal Projects/davao-bank-incident`, branch `phase-8-incident-mode` from `0115265`. `npm ci` was run; no `.env` read, no push, no PR, no hosted write, no deploy and no new dependency.
@@ -1075,3 +1160,26 @@ RNTL coverage includes the interactive/handled scroll props, a 336 pt keyboard a
 - NOT VERIFIED — iPhone/Expo Go software-keyboard check (`Cmd+K`), composer position at one and four lines, Send with the keyboard open, newest-message clearance and home-indicator spacing: the owner directed that the shared simulator and Metro stay free for the owner's 8082 build. No simulator or Metro was used for verification; our 8081 process was stopped and the captain will do the device check after merge.
 - NOT VERIFIED — device VoiceOver ordering and Dynamic Type for the A-08 change; static RNTL assertions only.
 - NOT VERIFIED — hosted writes, live Bantay chat, push/PR and reviewer sign-off. No migration, money-engine change, dependency change, reviewer-owned file edit or `.env` content read.
+
+### Real post-merge checks
+
+```text
+npm run typecheck  -> exit 0 (admin, mobile, shared)
+npm run lint       -> ✖ 74 problems (0 errors, 74 warnings)
+npm run format:check -> initially 3 unformatted files; npx prettier --write on those files, then
+                        All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 94 passed, 94 total
+                        Tests:       944 passed, 944 total
+                        Snapshots:   0 total
+npm run test:db    -> 692 passed, 0 failed
+npm run check:copy -> PASS Copy audit clean across 204 files (18 justified allowlist match(es)).
+```
+
+The 74 lint warnings are the repository's pre-existing `@typescript-eslint/no-explicit-any` / unused-variable warnings; there are no errors. No test guard, migration, money rule or security check was weakened. The live-hosted migration and RPCs were not touched from this worktree.
+
+### NOT VERIFIED — merge
+
+- NOT VERIFIED — live incident start/end, admin aal2 toggle, hosted `BANK_PAUSED` enforcement and Realtime notifications.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright.
+- NOT VERIFIED — native-speaker review of Filipino/Cebuano copy; UI/UX + Security reviewer sign-off.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.

@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
+import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { useInFlightGuard } from '../hooks/useInFlightGuard';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
+import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 import { View, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -40,8 +43,12 @@ import { commitButtonLabel } from '../utils/moneyFlow';
 export function AddMoneyScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { hideBalance } = useSettings();
+  const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
 
-  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts();
+  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
+  );
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [amountStr, setAmountStr] = useState('');
   const [reference, setReference] = useState('');
@@ -133,6 +140,19 @@ export function AddMoneyScreen() {
     ? (['source', 'input', 'review'] as const)
     : (['input', 'review'] as const);
   const stepIndex = (inputSteps as readonly string[]).indexOf(step);
+
+  if (incident.active || freeze.protective) {
+    return (
+      <FeatureScreen title="Add money">
+        <FrozenMoneyGate
+          freeze={freeze}
+          bankIncidentActive={incident.active}
+          onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
+        />
+      </FeatureScreen>
+    );
+  }
 
   return (
     <FeatureScreen

@@ -1,4 +1,4 @@
-import { toUserMessage } from '../utils/errors';
+import { BANK_PAUSED_MESSAGE, toUserMessage } from '../utils/errors';
 import { typeLabel } from '../utils/transactions';
 
 describe('toUserMessage error sanitizer', () => {
@@ -60,12 +60,8 @@ describe('toUserMessage error sanitizer', () => {
   });
 
   it('maps the bank-wide pause guard to calm customer copy', () => {
-    expect(toUserMessage('BANK_PAUSED')).toBe(
-      'Transfers are paused while we check a security issue. Your money is safe.'
-    );
-    expect(toUserMessage('db error: BANK_PAUSED constraint')).toBe(
-      'Transfers are paused while we check a security issue. Your money is safe.'
-    );
+    expect(toUserMessage('BANK_PAUSED')).toBe(BANK_PAUSED_MESSAGE);
+    expect(toUserMessage('db error: BANK_PAUSED constraint')).toBe(BANK_PAUSED_MESSAGE);
   });
 
   it('omits money-sending copy when context is "load"', () => {

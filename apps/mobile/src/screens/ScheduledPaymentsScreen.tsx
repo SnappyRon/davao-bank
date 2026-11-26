@@ -1,5 +1,6 @@
 import { useConfirmSheet } from '../hooks/useConfirmSheet';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -44,6 +45,7 @@ export function ScheduledPaymentsScreen() {
   const toast = useToast();
   const { hideBalance, confirmBiometricPayment } = useSettings();
   const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
 
   const [schedules, setSchedules] = useState<ScheduledPayment[]>([]);
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduledPayment | null>(null);
@@ -128,9 +130,9 @@ export function ScheduledPaymentsScreen() {
   };
 
   useEffect(() => {
-    if (freeze.protective) return;
+    if (incident.loading || incident.active || freeze.protective) return;
     void loadSchedules();
-  }, [freeze.protective, loadSchedules]);
+  }, [incident.loading, incident.active, freeze.protective, loadSchedules]);
 
   const handleSelectSchedule = (item: ScheduledPayment) => {
     setSelectedSchedule(item);
@@ -179,12 +181,14 @@ export function ScheduledPaymentsScreen() {
     });
   };
 
-  if (freeze.protective) {
+  if (incident.active || freeze.protective) {
     return (
       <FeatureScreen title="Scheduled payments">
         <FrozenMoneyGate
           freeze={freeze}
+          bankIncidentActive={incident.active}
           onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
         />
       </FeatureScreen>
     );

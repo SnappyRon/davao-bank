@@ -59,6 +59,7 @@ import {
 import { ResultView } from '../components/ResultView';
 import { useInFlightGuard } from '../hooks/useInFlightGuard';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 
 type RequestTab = 'incoming' | 'outgoing';
@@ -69,6 +70,7 @@ export function PaymentRequestsScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'PaymentRequests'>>();
   const toast = useToast();
   const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
   const onClose = () => navigation.goBack();
   const [accounts, setAccounts] = useState<AccountBalance[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(true);
@@ -155,15 +157,23 @@ export function PaymentRequestsScreen() {
   }, []);
 
   useEffect(() => {
-    if (freeze.loading || freeze.protective) return;
+    if (incident.loading || incident.active || freeze.loading || freeze.protective)
+      return;
     setLoading(true);
     setStatusMessage(null);
     void loadAccounts();
     void loadRequests();
-  }, [freeze.loading, freeze.protective, loadAccounts, loadRequests]);
+  }, [
+    incident.loading,
+    incident.active,
+    freeze.loading,
+    freeze.protective,
+    loadAccounts,
+    loadRequests,
+  ]);
 
   const onRefresh = () => {
-    if (freeze.protective) return;
+    if (incident.active || freeze.protective) return;
     setRefreshing(true);
     void loadAccounts();
     void loadRequests();
@@ -375,12 +385,14 @@ export function PaymentRequestsScreen() {
     }
   };
 
-  if (freeze.protective) {
+  if (incident.active || freeze.protective) {
     return (
       <FeatureScreen title="Payment requests">
         <FrozenMoneyGate
           freeze={freeze}
+          bankIncidentActive={incident.active}
           onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
         />
       </FeatureScreen>
     );
