@@ -151,3 +151,41 @@ The first `npx jest` run, launched alongside other checks, reported 6/73 suites 
 Deviation from spec, reported to captain: `credit_cards.biller_id` is indexed but not `unique`, because the single seeded biller named `Davao Bank Card (simulation)` is shared by both demo customers (`billers.name` is itself unique). One card per owner is enforced by the `user_id` primary key. The merchant ledger trigger also requires the audited `card_merchant_payment_started` intent, so a bare `transfer` to a merchant settlement account cannot bypass the card RPC.
 
 NOT VERIFIED: applying the migration to hosted Supabase, running `npm run seed` there, all live suites, Playwright, Maestro, device/VoiceOver, Apple Wallet UI stage and Security reviewer sign-off — owner/captain tasks.
+
+## Stage 9H — Security + Backend QA fixes (2026-11-26)
+
+Branch `phase-9-cards-db` was fast-forwarded to `e9b18ff` by merging `phase-8-integration` before these fixes. The captain's commit title `Phase 9 · Fix — cards payment owner lookup and key handling` covers both findings in the still-unapplied migration `20261130200000_phase9_cards.sql`.
+
+- **HIGH — shared biller owner resolution:** `enforce_credit_card_payment()` now derives the payer owner from `new.payer_account`, selects the card with `INTO STRICT` on `(user_id, biller_id)`, and resolves the statement by owner plus its unique `payment_reference`. A non-card biller still passes through unchanged. The PGlite suite now funds customer B and proves B pays B's own statement on the shared biller, that B's derived due falls by that payment, and that A's due is untouched. The existing cross-customer case still rejects B paying A's reference.
+- **MEDIUM — real Vault preference and no client-readable key:** `_phase9_cards_init_key()` creates the named Vault secret when absent, makes Vault authoritative in `_phase9_cards_key()`, clears both the session and persisted `app.cards_encryption_key` when Vault is present, and fails closed (`PHASE9_CARDS_KEY_MISSING`) if a Vault schema exists but the named secret is unavailable. PGlite has no Vault, so its generated GUC fallback remains explicitly documented; the suite simulates Vault before seeding and proves a stale GUC cannot win. Vault views are revoked from `public`, `anon`, `authenticated` and `service_role`; key/init/decrypt helpers are revoked from all client roles. New checks confirm `authenticated` and `service_role` cannot call the helpers and `authenticated` cannot read `vault.decrypted_secrets`.
+
+Real check output after the fixes:
+
+```text
+npm run test:db
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+611 passed, 0 failed
+
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+Test Suites: 84 passed, 84 total
+Tests:       735 passed, 735 total
+Snapshots:   0 total
+```
+
+The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merged workspaces; there are no errors. NOT VERIFIED after these edits: hosted Vault secret creation/readback, hosted migration apply, `npm run seed`, all live suites, Playwright, Maestro, device/VoiceOver and a fresh Security reviewer sign-off — captain/owner tasks. `_transfer_core`, idempotency keys, the ledger and scheduled-payment runner remain untouched; no new dependency was added and nothing was pushed.
