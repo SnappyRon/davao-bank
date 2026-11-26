@@ -1182,4 +1182,38 @@ The 74 lint warnings are the repository's pre-existing `@typescript-eslint/no-ex
 - NOT VERIFIED — live incident start/end, admin aal2 toggle, hosted `BANK_PAUSED` enforcement and Realtime notifications.
 - NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright.
 - NOT VERIFIED — native-speaker review of Filipino/Cebuano copy; UI/UX + Security reviewer sign-off.
+## Phase 8 · Fix — chat a11y grouping test
+
+Commit: `Phase 8 · Fix — chat a11y grouping test` (this commit).
+
+### Merge and decision
+
+- `git merge phase-8-integration --no-edit` on `phase-8-chat-keyboard` reported `Already up to date` (local integration tip `9efeac6`). The later integrated chat state is on `phase-9-a11y` (`863960a`), which already includes our keyboard merge (`168eaa1`) and the trust/incident merge (`6a163b8`). The failing test was reproduced on that later state in a temporary detached worktree.
+- Per the polish spec, the original design used one combined `Bantay says: …` label. ux-reviewer-2 **A-08 (High)** supersedes that: the combined group nests buttons/cards and omits card content, so the correct behaviour is ordered, separately focusable stops. Production a11y code stays as implemented in `6b528e4` — no a11y was weakened.
+- The failure was a stale test expectation: it hard-coded `CHAT_CARD_SOURCE_TAG` (`Your account data`) while the reply used `source: 'article'` with cards. After the later chat changes, `formatBantayChatSourceTag` derives the caption from `source` (card → `Your account data`, article → guide caption), so the rendered stop had a different label.
+- Fix: the A-08 test now asserts the source tag is an accessible text stop whose label matches its visible text, leaving caption wording to the dedicated `formatBantayChatSourceTag` tests. All A-08 assertions for the visual-only bubble, answer text, card labels, action button and time are unchanged.
+
+### Verification
+
+- Targeted test passes on this branch and on `phase-9-a11y` (`863960a`) with the revised test file copied into a temporary detached worktree; that worktree was removed.
+- No simulator or Metro was used.
+
+### Real check output
+
+```text
+npx jest --runInBand ->
+  Test Suites: 87 passed, 87 total
+  Tests:       825 passed, 825 total
+  Snapshots:   0 total
+  Time:        27.864 s
+npm run typecheck -> exit 0 (admin, mobile, shared)
+npm run format:check -> Checking formatting... All matched files use Prettier code style!
+npm run lint -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing]
+```
+
+Files: `apps/mobile/src/__tests__/bantay_chat_screen.test.tsx`, `docs/agents/STATUS.md`, `PHASE8_REPORT.md`.
+
+### NOT VERIFIED
+
+- NOT VERIFIED — device VoiceOver ordering and Dynamic Type; static RNTL assertions only.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.

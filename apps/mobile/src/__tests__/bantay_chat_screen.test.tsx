@@ -514,7 +514,17 @@ describe('Phase 8 · Stage 8U — Bantay chat polish', () => {
         /^Recent activity\. Transfer to •• 1234, outgoing 2,500 pesos/
       )
     ).toBeTruthy();
-    expect(screen.getByLabelText(CHAT_CARD_SOURCE_TAG)).toBeTruthy();
+    // A-08 requires the caption to be its own ordered stop. Its wording is
+    // owned by formatBantayChatSourceTag, which changed after this test was
+    // written, so assert the stop and its visible text rather than a caption.
+    const sourceTag = screen.getByTestId('bantay-chat-source');
+    expect(sourceTag.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+    });
+    expect(typeof sourceTag.props.accessibilityLabel).toBe('string');
+    expect(sourceTag.props.accessibilityLabel).not.toBe('');
+    expect(within(sourceTag).getByText(sourceTag.props.accessibilityLabel)).toBeTruthy();
     expect(
       screen.getByRole('button', { name: CHAT_ACTION_LABELS.open_activity })
     ).toBeTruthy();
