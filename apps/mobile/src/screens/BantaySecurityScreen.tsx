@@ -49,6 +49,11 @@ import {
 } from '../hooks/usePhase8Contracts';
 import { bantayTemplate, bantayEventTitle } from '../utils/bantayTemplates';
 import {
+  PROTECTIVE_FREEZE_BODY,
+  PROTECTIVE_FREEZE_TITLE,
+  isProtectiveFreeze,
+} from '../utils/protectiveFreeze';
+import {
   FeatureScreen,
   Text,
   Card,
@@ -471,21 +476,26 @@ export function BantaySecurityScreen() {
         : 'Loading…';
 
   const isLocked = Boolean(settings?.locked);
+  const isProtective = isProtectiveFreeze(isLocked, timeline);
   const unlockAfterDate = settings?.unlock_after ? new Date(settings.unlock_after) : null;
   const isUnlockReady = unlockAfterDate ? unlockAfterDate.getTime() <= Date.now() : false;
   // The mascot is decorative; these live lines carry the state (spec §2.1).
-  const heroLine = isLocked
-    ? 'Bantay is guarding your locked account'
-    : 'Bantay is watching your account';
-  const heroSubline = isLocked
-    ? unlockAfterDate
-      ? isUnlockReady
-        ? 'Unlock request is ready'
-        : `You can unlock at ${formatEventTime(settings?.unlock_after || '')}`
-      : 'Locked for outgoing money'
-    : settings?.pending_limit_centavos
-      ? 'Limit change pending · Applies 12 h from request'
-      : 'Outgoing transfers and bills are checked';
+  const heroLine = isProtective
+    ? PROTECTIVE_FREEZE_TITLE
+    : isLocked
+      ? 'Bantay is guarding your locked account'
+      : 'Bantay is watching your account';
+  const heroSubline = isProtective
+    ? 'Review what happened, then confirm it was you'
+    : isLocked
+      ? unlockAfterDate
+        ? isUnlockReady
+          ? 'Unlock request is ready'
+          : `You can unlock at ${formatEventTime(settings?.unlock_after || '')}`
+        : 'Locked for outgoing money'
+      : settings?.pending_limit_centavos
+        ? 'Limit change pending · Applies 12 h from request'
+        : 'Outgoing transfers and bills are checked';
 
   return (
     <FeatureScreen title="Bantay security center" onBack={() => navigation.goBack()}>
@@ -549,6 +559,13 @@ export function BantaySecurityScreen() {
               <Text variant="caption" color={colors.textSecondary}>
                 {heroSubline}
               </Text>
+              <Button
+                title="Ask Bantay"
+                accessibilityLabel="Ask Bantay"
+                variant="secondary"
+                onPress={() => navigation.navigate('BantayChat')}
+                style={styles.askButton}
+              />
             </View>
           </View>
 
@@ -569,16 +586,22 @@ export function BantaySecurityScreen() {
               </View>
               <View style={styles.headerText}>
                 <Text variant="title" color={colors.ink} accessibilityRole="header">
-                  {isLocked ? 'Account locked' : 'Protected'}
+                  {isProtective
+                    ? PROTECTIVE_FREEZE_TITLE
+                    : isLocked
+                      ? 'Account locked'
+                      : 'Protected'}
                 </Text>
                 <Text variant="caption" color={colors.textSecondary}>
-                  {isLocked
-                    ? unlockAfterDate
-                      ? isUnlockReady
-                        ? 'Unlock request is ready'
-                        : `You can unlock at ${formatEventTime(settings.unlock_after || '')}`
-                      : 'Locked for outgoing money'
-                    : 'Outgoing transfers and bills are checked'}
+                  {isProtective
+                    ? PROTECTIVE_FREEZE_BODY
+                    : isLocked
+                      ? unlockAfterDate
+                        ? isUnlockReady
+                          ? 'Unlock request is ready'
+                          : `You can unlock at ${formatEventTime(settings.unlock_after || '')}`
+                        : 'Locked for outgoing money'
+                      : 'Outgoing transfers and bills are checked'}
                 </Text>
               </View>
             </View>
@@ -830,7 +853,7 @@ export function BantaySecurityScreen() {
                         </View>
 
                         {event.status === 'open' ? (
-                          <View style={styles.eventActions}>
+                          <View style={styles.eventActions} testID="bantay-event-actions">
                             <Button
                               title="This was me"
                               variant="secondary"
@@ -841,10 +864,10 @@ export function BantaySecurityScreen() {
                               style={styles.eventBtn}
                             />
                             <Button
-                              title="Not me"
+                              title="Not me — lock account"
                               variant="destructive"
                               onPress={() => handleReportNotMe(event)}
-                              accessibilityLabel={`Not me, ${title}`}
+                              accessibilityLabel={`Not me — lock account, ${title}`}
                               style={styles.eventBtn}
                             />
                           </View>
@@ -855,6 +878,9 @@ export function BantaySecurityScreen() {
                 })}
               </GroupedList>
             )}
+            <Text variant="caption" color={colors.textMuted}>
+              Have a question? Ask Bantay.
+            </Text>
           </View>
 
           {/* Protections Status Links */}
@@ -956,6 +982,10 @@ const styles = StyleSheet.create({
   heroText: {
     flex: 1,
     gap: spacing.xs,
+  },
+  askButton: {
+    minHeight: 44,
+    marginTop: spacing.xs,
   },
   section: {
     gap: spacing.md,
@@ -1069,13 +1099,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.xs,
   },
+  // Stacked by default: a row lets Button's full width push the destructive
+  // action off narrow screens, especially with 1.4x text. Both buttons stay
+  // equal width, inside the card padding, with a 12 pt gap.
   eventActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
+    flexDirection: 'column',
+    gap: spacing.md,
     paddingTop: spacing.xs,
-    paddingLeft: LIST_ICON_SIZE + spacing.md,
   },
   eventBtn: {
-    minHeight: 36,
+    minHeight: 44,
   },
 });

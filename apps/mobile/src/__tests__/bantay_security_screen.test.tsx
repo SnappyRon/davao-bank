@@ -158,6 +158,16 @@ describe('BantaySecurityScreen', () => {
     expect(mockGoBack).toHaveBeenCalled();
   });
 
+  it('offers Ask Bantay in the hero and under the timeline', async () => {
+    await render(<BantaySecurityScreen />);
+    await screen.findByText('₱50,000.00');
+
+    expect(screen.getByRole('button', { name: 'Ask Bantay' })).toBeTruthy();
+    expect(screen.getByText('Have a question? Ask Bantay.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ask Bantay' }));
+    expect(mockNavigate).toHaveBeenCalledWith('BantayChat');
+  });
+
   it('validates limit range and enforces step-up order before calling set_daily_limit', async () => {
     const callOrder: string[] = [];
     mockConfirmBiometricPayment.mockImplementation(async () => {
@@ -469,6 +479,49 @@ describe('BantaySecurityScreen', () => {
       ...overrides,
     });
 
+    it('renders both timeline actions stacked and pressable, and hides them on confirmed rows', async () => {
+      setTimeline([
+        makeEvent('evt-open', '2026-11-26T10:00:00.000Z', {
+          kind: 'mfa_changed',
+          explanation: 'Review this change.',
+        }),
+        makeEvent('evt-confirmed', '2026-11-26T09:00:00.000Z', {
+          kind: 'mfa_changed',
+          status: 'confirmed_me',
+          explanation: 'Already confirmed.',
+        }),
+      ]);
+
+      await render(<BantaySecurityScreen />);
+      expect(await screen.findAllByText('Two-step verification updated')).toHaveLength(2);
+
+      // Only the open row gets actions; they are stacked inside the card.
+      const actionGroups = screen.getAllByTestId('bantay-event-actions');
+      expect(actionGroups).toHaveLength(1);
+      expect(actionGroups[0]).toHaveStyle({ flexDirection: 'column', gap: 12 });
+
+      const confirmBtn = screen.getByRole('button', {
+        name: 'This was me, Two-step verification updated',
+      });
+      const lockBtn = screen.getByRole('button', {
+        name: 'Not me — lock account, Two-step verification updated',
+      });
+      expect(confirmBtn).toBeTruthy();
+      expect(lockBtn).toBeTruthy();
+
+      await fireEvent.press(lockBtn);
+      expect(screen.getByText('Report suspicious activity')).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
+      await fireEvent.press(confirmBtn);
+      await waitFor(() =>
+        expect(mockRpc).toHaveBeenCalledWith('mark_event', {
+          p_event_id: 'evt-open',
+          p_status: 'confirmed_me',
+        })
+      );
+    });
+
     it('requests Bantay AI once per unexplained event and never for explained events', async () => {
       setTimeline([
         makeEvent('ai-1', '2026-11-26T10:00:00.000Z'),
@@ -626,7 +679,7 @@ describe('BantaySecurityScreen', () => {
       await screen.findByText('New device sign-in');
 
       const notMeBtn = screen.getByRole('button', {
-        name: 'Not me, New device sign-in',
+        name: 'Not me — lock account, New device sign-in',
       });
       await fireEvent.press(notMeBtn);
 

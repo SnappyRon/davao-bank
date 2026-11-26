@@ -28,6 +28,9 @@ import {
   fetchUserProfile,
   type Profile,
   type AccountBalance,
+  type CardStatement,
+  type CreditCardSummary,
+  type DigitalDebitCard,
 } from '@davao-bank/shared';
 import { supabase } from './src/lib/supabase';
 import { AppLockProvider } from './src/context/AppLockContext';
@@ -68,6 +71,7 @@ import { ScheduledPaymentsScreen } from './src/screens/ScheduledPaymentsScreen';
 import { SavedRecipientsScreen } from './src/screens/SavedRecipientsScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BantaySecurityScreen } from './src/screens/BantaySecurityScreen';
+import { BantayChatScreen } from './src/screens/BantayChatScreen';
 import { MonthlySummaryScreen } from './src/screens/MonthlySummaryScreen';
 import { MyAccountsScreen } from './src/screens/MyAccountsScreen';
 import { AccountDetailScreen } from './src/screens/AccountDetailScreen';
@@ -82,6 +86,9 @@ import { BookAppointmentScreen } from './src/screens/BookAppointmentScreen';
 import { InstallmentCalculatorScreen } from './src/screens/InstallmentCalculatorScreen';
 import { TimeDepositPlannerScreen } from './src/screens/TimeDepositPlannerScreen';
 import { SavingsGoalsScreen } from './src/screens/SavingsGoalsScreen';
+import { CardsScreen } from './src/screens/CardsScreen';
+import { CardDetailScreen } from './src/screens/CardDetailScreen';
+import { CardStatementScreen } from './src/screens/CardStatementScreen';
 
 import { TransferScreen } from './src/screens/TransferScreen';
 import { PayBillsScreen } from './src/screens/PayBillsScreen';
@@ -104,6 +111,7 @@ export type RootStackParamList = {
   AddMoney: undefined;
   TwoStepSetup: undefined;
   BantaySecurity: undefined;
+  BantayChat: undefined;
   MonthlySummary: undefined;
   Receipt: { transactionId: string; accountId: string };
   PaymentRequests: { initialTab?: 'incoming' | 'outgoing' } | undefined;
@@ -139,6 +147,8 @@ export type RootStackParamList = {
       }
     | undefined;
   Cards: undefined;
+  CardDetail: { card: DigitalDebitCard };
+  CardStatement: { statement: CardStatement; creditCard: CreditCardSummary };
 };
 
 export type BottomTabParamList = {
@@ -555,6 +565,11 @@ export default function App() {
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
               />
               <RootStack.Screen
+                name="BantayChat"
+                component={BantayChatScreen}
+                options={{ presentation: 'card', animation: 'slide_from_right' }}
+              />
+              <RootStack.Screen
                 name="MonthlySummary"
                 component={MonthlySummaryScreen}
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
@@ -611,7 +626,17 @@ export default function App() {
               />
               <RootStack.Screen
                 name="Cards"
-                component={UnavailableServiceScreen}
+                component={CardsScreen}
+                options={{ presentation: 'card', animation: 'slide_from_right' }}
+              />
+              <RootStack.Screen
+                name="CardDetail"
+                component={CardDetailScreen}
+                options={{ presentation: 'card', animation: 'slide_from_right' }}
+              />
+              <RootStack.Screen
+                name="CardStatement"
+                component={CardStatementScreen}
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
               />
             </RootStack.Navigator>

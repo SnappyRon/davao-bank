@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { ShieldCheck, X } from 'lucide-react-native';
+import { MessageCircle, ShieldCheck, X } from 'lucide-react-native';
 import ReAnimated, {
   cancelAnimation,
   runOnJS,
@@ -30,6 +30,10 @@ import { easing } from '../theme/easing';
 import { MASCOT_BANTAY } from '../assets/illustrations';
 import { useAppBackgrounded } from '../hooks/useAppBackgrounded';
 import { fetchSecurityTimeline } from '../hooks/usePhase8Contracts';
+import {
+  PROTECTIVE_FREEZE_KADA_BODY,
+  PROTECTIVE_FREEZE_KADA_SPEC_BODY,
+} from '../utils/protectiveFreeze';
 import { Button } from './Button';
 import { Pressable } from './Pressable';
 import { Text } from './Text';
@@ -73,15 +77,6 @@ const BUBBLE_VISIBLE_MS = 5000;
 const DRAG_THRESHOLD = 4;
 const LONG_PRESS_MS = 500;
 const ACCENT_GAP_MS = 9000;
-
-/**
- * Stage 8I deliberately leaves the Kada → chat entry unwired. The Bantay chat
- * spec assigns chat to a separate button (§7.1), not to a Kada gesture; this
- * no-op is the disabled hook that a later stage replaces.
- */
-export function openBantayChat(): void {
-  // No chat screen in this stage. Tap stays a status bubble; long-press stays Bantay.
-}
 
 export interface KadaDragBounds {
   windowWidth: number;
@@ -127,7 +122,11 @@ export function clampKadaPosition(
 
 export interface FloatingKadaProps {
   locked?: boolean;
+  /** The Bantay protective freeze has its own mandated bubble copy. */
+  protective?: boolean;
   onOpenBantay: () => void;
+  /** Stage 8O: the bubble's button, never a tap or long-press gesture. */
+  onOpenChat: () => void;
 }
 
 function isToday(isoDate: string): boolean {
@@ -136,7 +135,12 @@ function isToday(isoDate: string): boolean {
   return date.toDateString() === new Date().toDateString();
 }
 
-export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps) {
+export function FloatingKada({
+  locked = false,
+  protective = false,
+  onOpenBantay,
+  onOpenChat,
+}: FloatingKadaProps) {
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
   const focused = useIsFocused();
@@ -365,6 +369,17 @@ export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps
   }, []);
 
   const handleTap = useCallback(async () => {
+    if (protective) {
+      if (!reduceMotion) {
+        tapScale.value = withSequence(
+          withSpring(1.06, motion.spring.pop),
+          withSpring(1, motion.spring.pop)
+        );
+      }
+      showBubble(PROTECTIVE_FREEZE_KADA_BODY);
+      return;
+    }
+
     if (!reduceMotion) {
       tapScale.value = withSequence(
         withSpring(1.06, motion.spring.pop),
@@ -386,7 +401,7 @@ export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps
     showBubble(
       locked ? `Your account is locked${suffix}` : `Watching your account${suffix}`
     );
-  }, [locked, reduceMotion, showBubble, tapScale]);
+  }, [locked, protective, reduceMotion, showBubble, tapScale]);
 
   const handleLongPress = useCallback(() => {
     try {
@@ -427,10 +442,11 @@ export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps
             variant="body"
             color={colors.ink}
             style={styles.bubbleText}
-            numberOfLines={3}
+            numberOfLines={protective ? 6 : 3}
             maxFontSizeMultiplier={1.4}
           >
             {bubbleCopy}
+            {protective ? `\n${PROTECTIVE_FREEZE_KADA_SPEC_BODY}` : ''}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -454,6 +470,17 @@ export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps
             onPress={() => {
               hideBubble();
               onOpenBantay();
+            }}
+            style={styles.bubbleAction}
+          />
+          <Button
+            title="Ask Bantay"
+            accessibilityLabel="Ask Bantay"
+            variant="secondary"
+            icon={<MessageCircle size={18} color={colors.primary} />}
+            onPress={() => {
+              hideBubble();
+              onOpenChat();
             }}
             style={styles.bubbleAction}
           />
@@ -484,7 +511,11 @@ export function FloatingKada({ locked = false, onOpenBantay }: FloatingKadaProps
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              locked ? 'Bantay, account locked' : 'Bantay, watching your account'
+              protective
+                ? 'Bantay, account frozen'
+                : locked
+                  ? 'Bantay, account locked'
+                  : 'Bantay, watching your account'
             }
             feedbackType="none"
             onPress={() => void handleTap()}

@@ -112,3 +112,298 @@ PASS Copy audit clean across 167 files (15 justified allowlist match(es)).
 - Hosted Supabase: captain reports the fixed migration is applied to hosted. Codex used no hosted query or write; RPC/table shapes were verified against `supabase/migrations/20261128000000_phase8_5_ops_backend.sql` and mocked in Jest.
 - Device, Maestro, VoiceOver and live browser rendering: NOT VERIFIED — captain/owner to run.
 - No push and no PR were made.
+
+## Stage 8K — Bantay drill console (handoff)
+
+Commits: `80214f5` (stage) and `e0e96d2` (contract-gap fix, includes this report).
+
+Delivered `scripts/drill-bantay.mjs`, `scripts/lib/drill-core.ts`, `scripts/lib/drill-page.ts`, `scripts/__tests__/drill-core.test.ts`, `npm run drill`, and a `scripts` Jest project. The console binds only `127.0.0.1:4400`, serves one inline page with CSP/no-sniff/no-referrer headers, and exposes `/api/state`, SSE `/api/events` and validated `/api/command`. Startup and command guards accept only `test-customer-a@davaobank.ph` / `test-customer-b@davaobank.ph`. Cleanup uses `TEST_ADMIN` + aal2 `admin_unlock_user` and `admin_update_security_case`; temporary factors are removed through `withStepUpCleanup`. No direct lock-row write, money-engine change, migration change, hosted run, push or `.env` read.
+
+Real checks from repo root:
+
+```
+npm run typecheck   → exit 0 (admin, mobile, shared)
+npm run lint        → ✖ 62 problems (0 errors, 62 warnings)
+npm run format:check → All matched files use Prettier code style!
+npx jest            → Test Suites: 74 passed, 74 total; Tests: 641 passed, 641 total
+npm run test:db     → 469 passed, 0 failed
+npm run check:copy  → PASS Copy audit clean across 185 files (17 justified allowlist match(es)).
+```
+
+Local smoke (no hosted): `/api/state` returned `statusLabel: "Idle"`; page contained one `font-variant: small-caps` rule and no secret strings; a wrong-target start returned HTTP 403 with `NOT VERIFIED — drill target must be test-customer-a@davaobank.ph or test-customer-b@davaobank.ph`.
+
+NOT VERIFIED — live drill, hosted deployment/migration, Stop-abort timing under real network, Reset unlock, simulator/admin/console side-by-side and screen-reader passes were intentionally not run (captain/owner scope).
+
+## Stage 8L — Bantay protective freeze mobile UI
+
+Implemented UI-only reuse of the existing 8D lock. No migration, RPC, server rule, `_transfer_core`, ledger, idempotency key or scheduled-payment runner was changed. State comes from `get_security_settings().locked` plus a real `protective_lock` event in `get_security_timeline()`; failed reads show nothing protective. Existing `request_unlock` / `complete_unlock` remain the only customer path, and Outgoing-money screens navigate to the Bantay security center from the frozen state.
+
+Surfaces wired:
+
+- Home: red freeze banner below the balance card, polite live region, `Confirm it's me` → `BantaySecurity`, six disabled money tiles labelled `Bantay froze your account — check Bantay`, and protective Kada state.
+- Floating Kada: protective tap bubble with the brief opener, the mandatory anti-scam sentence and the spec's short title-led body; existing `Open Bantay` and long-press actions retained.
+- Inbox: `bantay_protective_lock` title, red shield icon and tap → `BantaySecurity`.
+- Frozen money gate before any account read or money RPC on Send money, Pay bills, Cash out, QR/request, Scheduled payments and Payment requests; `useFeatureAccounts(enabled)` short-circuits account reads.
+- Realtime: `useBantayRealtime` accepts a table/channel/filter override; the protective hook subscribes to both `security_events` and `notifications` INSERTs and refetches on relevant rows.
+- Bantay security center: protective hero/status copy while the lock is active, retaining the original ordinary-lock copy and unlock flow.
+
+Real local check output (repo root):
+---
+
+# Stage 8N — Bantay AI chat backend
+
+## Scope and commits
+
+Worktree: `/Users/ronalbert/Personal Projects/davao-bank-chat-db`
+Branch: `phase-8-bantay-chat-db`
+Base: `6b6aab5 Phase 9 · Merge — phase-8-kada-float`
+Commit title: `Phase 8 · Stage 8N — Bantay AI chat backend`
+
+The pre-existing untracked migration `supabase/migrations/20261130100000_phase8_bantay_chat.sql` was kept, not replaced. Only the missing 24 h message prune was added to its lazy-cleanup path.
+
+## What was implemented
+
+- Six tables (`bantay_chat_config`, `sessions`, `messages`, `requests`, `usage`, `global_usage`) with RLS, `revoke all` and narrow service-role/caller grants, plus seven `security definer set search_path = ''` RPCs: quota, atomic global reservation, session open/history/save, caller-scoped clear and clear-all.
+- `supabase/functions/bantay-chat/index.ts`: POST-only Deno function, `Authorization: Bearer` check, `caller.auth.getUser(jwt)`, caller JWT client for own timeline/settings/device reads, service-role client only for function-owned chat writes. No tools, function calling, money/settings RPCs, JWT, user id, key or raw error in the provider payload or logs.
+- Pure Deno-loadable helpers in `packages/shared/src/bantay/chat{Config,Context,Help,Redact,Validator,Service}.ts`, re-exported by `supabase/functions/_shared/bantay.ts` with explicit `.ts` specifiers.
+- Provider pinning in one module: `gemini-3.5-flash-lite`, `store: false`, `seed: 0`, `thinking_level: 'minimal'`, `max_output_tokens: 300`, `timeout: 4000`, `response_format` JSON schema with a seven-id action enum; no unsupported `temperature` field. At most one retry on 429/5xx/timeout, 150–300 ms jitter, ≤6 s total.
+- Quota and global reservation happen before every provider attempt, including the retry; disabled/missing config, missing quota or failed reservation returns the fixed fallback with no fetch. Article and obvious pre-refusal paths answer with zero model calls.
+- Input clamp/redaction, allow-listed masked facts with exact centavos/labels/notes/ids dropped, server-stored last-8 chronological history, strict JSON parse, 8E validators plus chat amount-band/PII/action/claimed-action/refusal checks, fixed fallback strings and one-action allow-list.
+- Nine approved curated articles compiled from `docs/specs/bantay-help/` with approved Taglish variants and a deterministic alias matcher/cache; `06-freeze-card.md` and `09-contact-support.md` remain skipped because their statuses are not approved.
+- Tests: 37 Jest cases across `bantay_chat_helpers.test.ts`, `bantay_chat_service.test.ts` and `bantay_chat_eval.test.ts` (E1–E10 plus provider/cap/log cases), and 35 PGlite cases in `pglite-phase8-n-chat.mjs` wired into `npm run test:db`.
+
+## Real check output
+
+```text
+> npm run typecheck
+> npm run typecheck --workspaces --if-present
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+exit 0
+
+> npm run lint
+✖ 62 problems (0 errors, 62 warnings)
+
+> npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+> npx jest
+Test Suites: 74 passed, 74 total
+Tests:       628 passed, 628 total
+Snapshots:   0 total
+Time:        19.247 s
+Ran all test suites in 3 projects.
+
+> npm run test:db
+469 passed, 0 failed
+
+> npm run check:copy
+PASS Copy audit clean across 188 files (18 justified allowlist match(es)).
+```
+
+Copy decision to review: the writer brief's exact strings were used for the Home title (`Account frozen by Bantay`), the Home button (`Confirm it's me`) and the Kada opener (`I froze your account to keep your money safe. Tap to see what happened.`). To honour the approved spec, the mandatory `Davao Bank will never ask you to move your money.` sentence is present on every protective surface, the spec's `Bantay froze your account` title appears in the Home banner and Bantay status card, and the spec's short Kada body is shown as a second line. The spec's alternate Home/primary-button wording (`Open Bantay`) was not substituted because the brief explicitly names `Confirm it's me`; captain to confirm if strict spec wording is required.
+
+### NOT VERIFIED — Stage 8L
+
+- Device, Maestro, VoiceOver and hosted Realtime behaviour: NOT VERIFIED — captain/owner.
+- Live drill/protective-lock deployment: NOT VERIFIED — no hosted writes, no `.env` read, no drill scripts run.
+- No push and no PR were made.
+
+> npx jest # first run
+> Test Suites: 3 failed, 73 passed, 76 total
+> Tests: 4 failed, 654 passed, 658 total
+> Snapshots: 0 total
+> Time: 131.951 s
+
+# 4 timeouts in pre-existing mobile suites (activity_account_param and related).
+
+# Immediate rerun, no code change:
+
+> npx jest
+> Test Suites: 76 passed, 76 total
+> Tests: 658 passed, 658 total
+> Snapshots: 0 total
+
+> npm run test:db
+> ✓ 8N config defaults fail closed with 30/4/500 caps
+> ✓ 8N disabled kill switch blocks quota — {"reason":"chat_disabled","allowed":false,"quota_remaining":0}
+> ✓ 8N fourth message in a rolling minute is blocked — {"reason":"rate_limited","allowed":false,"quota_remaining":0}
+> ✓ 8N per-user daily cap is enforced in Asia/Manila days — {"reason":"daily_limit","allowed":false,"quota_remaining":0}
+> ✓ 8N global provider cap reserves atomically before the call — {"allowed":false,"model_calls":2,"limit_reached":true}
+> ✓ 8N customers cannot call quota or reservation RPCs — permission denied for function bantay_chat_check_quota permission denied for function bantay_chat_reserve_model_call
+> ✓ 8N save/load keeps both messages, source and allow-listed action
+> ✓ 8N session open lazily prunes messages past the 24 h retention window
+> ✓ 8N RLS exposes only the caller sessions and messages
+> ✓ 8N clear cannot delete another user session
+> ✓ 8N clear_all only removes the caller sessions and messages
+> 501 passed, 0 failed
+> exit 0
+
+> npm run check:copy
+> PASS Copy audit clean across 185 files (17 justified allowlist match(es)).
+
+```
+
+## NOT VERIFIED
+
+```
+
+NOT VERIFIED — no hosted query or write; the migration was tested only in PGlite and is not applied to Supabase.
+NOT VERIFIED — no real Gemini call, no API key read outside Deno.env and no provider response recorded.
+NOT VERIFIED — mobile BantayChat screen, actions map, accessibility, device, Maestro and VoiceOver (outside this backend brief).
+NOT VERIFIED — 10 truly parallel provider calls and 600 concurrent reservations (PGlite has one connection); sequential cap and mocked parallel quota cases were run instead.
+NOT VERIFIED — no push or PR; owner/captain reviews and applies after AI + Security review.
+
+````
+
+## Stage 8P — Bantay chat progress steps (function)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `8600efd Phase 9 · Merge — phase-8-integration into phase-8-bantay-chat-db`.
+
+`supabase/functions/bantay-chat/index.ts` now returns a Deno `ReadableStream` with `Content-Type: text/event-stream` when the request sends `Accept: text/event-stream`. Older clients without that header keep the unchanged JSON response. Step frames carry only `{"step":"..."}`; the final frame is `event: answer` with the existing response body, or `event: error` with the existing `{error}` shape. Human-readable labels stay in the app.
+
+Steps are emitted only for work that actually happens: `checking_guide` immediately before the curated KB lookup, `reading_alerts` immediately before loading the caller's security context, and `writing` immediately before a model call or fixed template. Quota/kill-switch fallbacks emit no steps. A failed progress listener cannot change the answer.
+
+```text
+> npm run typecheck
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 85 passed, 85 total
+Tests:       742 passed, 742 total
+EXIT=0
+
+> npm run test:db
+600 passed, 0 failed
+EXIT=0
+
+> npm run check:copy
+PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+EXIT=0
+````
+
+NOT VERIFIED — no hosted deployment, real Gemini call, device, Maestro or VoiceOver check. No push, no PR, no hosted writes, no `.env` read.
+
+````
+
+## TOP PRIORITY — Bantay chat AI answers fall back every time
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-db`, branch `phase-8-bantay-chat-db`, after `ecef076 Phase 8 · Stage 8P — Bantay chat progress steps (function)`.
+
+### Diagnosis
+
+`bantay-explain` and `bantay-chat` use the same URL (`https://generativelanguage.googleapis.com/v1beta/interactions`), model (`gemini-3.5-flash-lite`), `x-goog-api-key` header, 4-second per-attempt timeout, string `system_instruction`, and the same `steps[].content[].text` extraction (with `output_text` alias). The working explain path sends no structured-output field.
+
+The chat path alone nested `generation_config.response_format.json_schema`, an OpenAI-style field with `name` and `strict`. The Interactions API reference defines `response_format` as a top-level request field with `{type:'text', mime_type:'application/json', schema}`. Sending the legacy shape makes the provider return 400 before any candidate text exists; the pipeline then records `fallback` for every `ai`-eligible message. This explains zero `ai` rows while explain, which never sends that field, produced 13 `ai` explanations with the same key and model.
+
+### Fix
+
+- Moved the strict reply schema to the documented top-level `response_format` shape. No extra model id, no second key source, no temperature; seed, thinking level, 300-token cap, validation rules, quota/reserve logic and all safety gates are unchanged.
+- Added a typed `diagnostic` dependency to `handleBantayChat`. It emits only `model_http_<status>`, `model_timeout`, `model_parse`, `validator_parse` or `validator_<rule>`.
+- `supabase/functions/bantay-chat/index.ts` passes a callback that logs only `{"function":"bantay-chat","reason":<code>}` via `console.error`. No key, prompt, payload, response body or user text is logged.
+- Kept the original strict `validateChatModelOutput` API; the new detailed variant returns the exact same accept/reject decision plus a reason for logs only.
+
+### Mocked regression coverage
+
+- A fetch mock rejects with 400 whenever it sees the legacy `generation_config.response_format.json_schema` and accepts only the documented top-level shape. Before the fix this produced a fallback; after the fix the test asserts `source: 'ai'` and no diagnostics.
+- Existing request-body test now asserts the exact `response_format` object and that `generation_config` has no `response_format`.
+- Additional cases assert `model_http_400`, `model_timeout`, `model_parse`, `validator_parse` and `validator_amount_band`.
+
+### Real command output
+
+```text
+> npm run typecheck
+EXIT=0
+
+> npm run lint
+✖ 71 problems (0 errors, 71 warnings)
+EXIT=0
+
+> npm run format:check
+All matched files use Prettier code style!
+EXIT=0
+
+> npx jest
+Test Suites: 85 passed, 85 total
+Tests:       743 passed, 743 total
+Snapshots:   0 total
+EXIT=0
+````
+
+### Verification still owed by captain/owner
+
+NOT VERIFIED — no deploy was run. Captain should redeploy `bantay-chat`, inspect real function logs for the reason codes above, and recheck hosted `bantay_chat_messages` sources for `ai` rows. If `model_http_400` remains, the logged status confirms a different request-field rejection; if a `validator_*` code appears, the guard is intentionally unchanged and the model output needs review rather than a guard relaxation.
+
+NOT VERIFIED — no push, PR, hosted write, real Gemini call or `.env` read by this agent.
+
+```
+
+```
+
+## Phase 8 · Fix — Bantay chat layout
+
+Commit: `8b6adc0 Phase 8 · Fix — Bantay chat layout` (standalone, before 8Q).
+
+Owner screenshot finding: the composer's text input was squeezed to a tiny sliver on the left with a full-width Send pill overlapping it. The fix gives the input `flex: 1`, caps multiline at four lines (96 pt), and puts a 44 pt icon-only Send control on the right with explicit `accessibilityState.disabled`. The safety line appears once in the footer, quick replies use a horizontal scroller with a visible indicator and symmetric edge padding, and a failed send shows only one inline failure + Retry state with no second fallback bubble. The Expo dev gear is unrelated and was ignored.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       736 passed, 736 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8Q — Bantay chat progress indicator
+
+Commit: `a708bd1 Phase 8 · Stage 8Q — Bantay chat progress indicator`.
+
+The shared client gained `sendStreaming` with incremental SSE parsing, allow-listed step ids only and `Accept: text/event-stream`; old JSON/invoke responses keep working with no steps. The app transport uses authenticated `fetch` with decoded reader chunks. The chat screen shows one activity row under the in-flight user message with a Reanimated Kada pulse (static dot under Reduce Motion), app-owned captions, polite announce-once per distinct step, a `Writing an answer…` fallback, and a hideable `Checked: security alerts · guide` note built only from checks that ran. Unknown step ids are ignored in both client and screen; no prompt text, event data, amounts, account numbers, model name or KB content reaches the app callback.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       742 passed, 742 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 193 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Stage 8S — Bantay chat account cards (app side)
+
+Commit: `Phase 8 · Stage 8S — Bantay chat account cards` (this commit).
+
+The shared chat contract now types and strictly normalizes server-built `cards` for `balance`, `recent_activity`, `monthly_spending` and `daily_limit`; malformed fields and unknown card types are dropped. The four account-lookup step ids were added to the allow-list and mapped to their exact captions. A new non-interactive `BantayChatCards` component renders cards under the assistant reply using existing Card/AmountText styling, TransactionRow-style activity lines, a spending breakdown and a daily-limit meter. Every amount is masked when `hideBalance` is on; no card adds a money action, link, cap or kill-switch change.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 84 passed, 84 total
+                      Tests:       748 passed, 748 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## NOT VERIFIED — chat follow-ups
+
+- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing and server-built account cards: no hosted call or write was made; tests mock the app client/transport.
+- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: this commit is the app-side card renderer only.
+- NOT VERIFIED — device, VoiceOver, Maestro and Playwright rendering, including the composer screenshot and card accessibility labels.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.
