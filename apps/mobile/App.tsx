@@ -149,7 +149,7 @@ export type RootStackParamList = {
       }
     | undefined;
   Cards: undefined;
-  CardDetail: { card: DigitalDebitCard };
+  CardDetail: { card: DigitalDebitCard; focus?: 'details' | 'limits' };
   CardStatement: { statement: CardStatement; creditCard: CreditCardSummary };
 };
 

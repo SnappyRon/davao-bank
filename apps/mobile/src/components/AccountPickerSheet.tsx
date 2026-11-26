@@ -1,7 +1,13 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Check, Wallet } from 'lucide-react-native';
-import { colors, formatCentavosToPHP, type AccountBalance } from '@davao-bank/shared';
+import { Check, CreditCard, Wallet } from 'lucide-react-native';
+import {
+  colors,
+  formatCentavosToPHP,
+  size,
+  spacing,
+  type AccountBalance,
+} from '@davao-bank/shared';
 import { Sheet } from './Sheet';
 import { Text } from './Text';
 import { AmountText } from './AmountText';
@@ -97,6 +103,11 @@ export interface AccountPickerSheetProps {
   onSelect: (accountId: string) => void;
   onClose: () => void;
   title?: string;
+  /** Keeps the sheet honest while the account hook is still loading. */
+  loading?: boolean;
+  /** Optional non-account jump target, e.g. the credit card in a long carousel. */
+  creditCard?: { label: string; selected: boolean } | null;
+  onSelectCreditCard?: () => void;
 }
 
 export function AccountPickerSheet({
@@ -107,15 +118,87 @@ export function AccountPickerSheet({
   onSelect,
   onClose,
   title = 'Choose account',
+  loading = false,
+  creditCard = null,
+  onSelectCreditCard,
 }: AccountPickerSheetProps) {
+  const empty = accounts.length === 0 && !creditCard;
   return (
     <Sheet visible={visible} onClose={onClose} title={title}>
-      <AccountList
-        accounts={accounts}
-        selectedAccountId={selectedAccountId}
-        hideBalance={hideBalance}
-        onSelect={onSelect}
-      />
+      {loading && empty ? (
+        <View
+          testID="account-picker-loading"
+          accessible
+          accessibilityRole="text"
+          style={styles.messageGroup}
+        >
+          <Text variant="body" color={colors.textSecondary}>
+            Loading accounts…
+          </Text>
+        </View>
+      ) : empty ? (
+        <View testID="account-picker-empty" style={styles.messageGroup}>
+          <Text variant="body" color={colors.textSecondary}>
+            No accounts available for your cards.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close account picker"
+            onPress={onClose}
+            style={styles.closeButton}
+          >
+            <Text variant="bodyStrong" color={colors.primary}>
+              Close
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          {accounts.length > 0 ? (
+            <AccountList
+              accounts={accounts}
+              selectedAccountId={selectedAccountId}
+              hideBalance={hideBalance}
+              onSelect={onSelect}
+            />
+          ) : null}
+          {creditCard && onSelectCreditCard ? (
+            <View style={styles.creditGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${creditCard.label}${creditCard.selected ? ', selected' : ''}`}
+                accessibilityState={{ selected: creditCard.selected }}
+                testID="account-picker-credit-card"
+                feedbackType="highlight"
+                onPress={onSelectCreditCard}
+                style={groupedListStyles.row}
+              >
+                <View
+                  style={[
+                    groupedListStyles.disc,
+                    creditCard.selected && styles.discSelected,
+                  ]}
+                >
+                  <CreditCard
+                    size={ICON_SIZE}
+                    color={creditCard.selected ? colors.textInverse : colors.primary}
+                  />
+                </View>
+                <View style={styles.rowText}>
+                  <Text variant="bodyStrong" color={colors.ink} numberOfLines={1}>
+                    {creditCard.label}
+                  </Text>
+                </View>
+                <View style={styles.check}>
+                  {creditCard.selected ? (
+                    <Check size={ICON_SIZE} color={colors.primary} />
+                  ) : null}
+                </View>
+              </Pressable>
+            </View>
+          ) : null}
+        </>
+      )}
     </Sheet>
   );
 }
@@ -123,6 +206,20 @@ export function AccountPickerSheet({
 const styles = StyleSheet.create({
   discSelected: {
     backgroundColor: colors.primary,
+  },
+  messageGroup: {
+    ...groupedListStyles.group,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  closeButton: {
+    minHeight: size.touch,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  creditGroup: {
+    ...groupedListStyles.group,
+    marginTop: spacing.sm,
   },
   rowText: {
     flex: 1,

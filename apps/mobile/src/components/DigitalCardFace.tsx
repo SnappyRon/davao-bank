@@ -8,6 +8,7 @@ import {
   spacing,
   type CreditCardSummary,
   type DigitalDebitCard,
+  type RevealedCardSecrets,
 } from '@davao-bank/shared';
 import { Logo } from './Logo';
 import { Text } from './Text';
@@ -25,6 +26,11 @@ export function groupedCardMask(last4: string): string {
   return `•••• •••• •••• ${digits || '••••'}`;
 }
 
+/** Grouped full PAN, only ever called with a transient revealed value. */
+function groupPan(pan: string): string {
+  return pan.replace(/(.{4})/g, '$1 ').trim();
+}
+
 function expiryLabel(month: number, year: number): string {
   return `${String(month).padStart(2, '0')}/${String(year).slice(-2)}`;
 }
@@ -35,7 +41,7 @@ function expiryLabel(month: number, year: number): string {
  */
 function CardBackdrop() {
   return (
-    <View style={styles.backdrop} pointerEvents="none">
+    <View style={styles.backdrop} pointerEvents="none" accessible={false}>
       <View style={styles.backdropPrimary} />
       <View style={styles.backdropBlue} />
       <View style={styles.backdropYellow} />
@@ -47,8 +53,7 @@ function ContactlessMark() {
   return (
     <View
       testID="card-contactless-mark"
-      accessibilityRole="image"
-      accessibilityLabel="Contactless payment"
+      accessible={false}
       style={styles.contactlessMark}
     >
       <Nfc size={24} color={colors.textInverse} />
@@ -58,12 +63,7 @@ function ContactlessMark() {
 
 function Chip() {
   return (
-    <View
-      testID="card-chip"
-      accessibilityRole="image"
-      accessibilityLabel="Card chip"
-      style={styles.chip}
-    >
+    <View testID="card-chip" accessible={false} style={styles.chip}>
       <View style={styles.chipLine} />
       <View style={styles.chipLine} />
     </View>
@@ -73,13 +73,7 @@ function Chip() {
 /** Only a frozen card carries a status pill; active cards stay uncluttered. */
 function FrozenOverlay() {
   return (
-    <View
-      testID="card-frozen-overlay"
-      accessible
-      accessibilityRole="text"
-      accessibilityLabel="Frozen"
-      style={styles.frozenOverlay}
-    >
+    <View testID="card-frozen-overlay" accessible={false} style={styles.frozenOverlay}>
       <BlurView intensity={18} tint="light" style={StyleSheet.absoluteFill} />
       <View style={styles.frozenPill}>
         <Text
@@ -94,7 +88,13 @@ function FrozenOverlay() {
   );
 }
 
-function BrandRow({ frozen }: { frozen: boolean }) {
+function BrandRow({
+  frozen,
+  countdownSeconds,
+}: {
+  frozen: boolean;
+  countdownSeconds?: number | null;
+}) {
   return (
     <View style={styles.topRow}>
       <View style={styles.brand}>
@@ -107,7 +107,26 @@ function BrandRow({ frozen }: { frozen: boolean }) {
           Davao Bank
         </Text>
       </View>
-      {frozen ? <View style={styles.frozenSpacer} /> : <ContactlessMark />}
+      {frozen ? <View style={styles.frozenSpacer} /> : null}
+      {!frozen && countdownSeconds != null ? (
+        <View
+          testID="card-details-countdown"
+          accessible
+          accessibilityRole="text"
+          accessibilityLiveRegion="polite"
+          style={styles.countdownPill}
+        >
+          <Text
+            variant="caption"
+            color={colors.ink}
+            tabularNums
+            maxFontSizeMultiplier={TEXT_MAX_SCALE}
+          >
+            {`Hides in ${countdownSeconds}s`}
+          </Text>
+        </View>
+      ) : null}
+      {!frozen && countdownSeconds == null ? <ContactlessMark /> : null}
     </View>
   );
 }
@@ -116,10 +135,19 @@ export interface DigitalCardFaceProps {
   card: DigitalDebitCard;
   cardholderName: string;
   testID?: string;
+  /** Transient step-up result; rendered on the card face itself, never stored. */
+  revealed?: RevealedCardSecrets | null;
+  countdownSeconds?: number | null;
 }
 
 /** One realistic debit card face, tied to exactly one customer account. */
-export function DigitalCardFace({ card, cardholderName, testID }: DigitalCardFaceProps) {
+export function DigitalCardFace({
+  card,
+  cardholderName,
+  testID,
+  revealed,
+  countdownSeconds,
+}: DigitalCardFaceProps) {
   const typeLabel = card.linked_account_type
     ? (ACCOUNT_TYPE_LABELS[card.linked_account_type] ?? card.linked_account_type)
     : 'Savings';
@@ -127,21 +155,31 @@ export function DigitalCardFace({ card, cardholderName, testID }: DigitalCardFac
     card.linked_account_label || `${typeLabel} •• ${card.linked_account_last4 ?? '••••'}`;
   const holder = cardholderName.trim() || 'Davao Bank customer';
   const frozen = card.status === 'frozen';
+  const secrets = revealed ?? null;
+  const maskedExpiry = expiryLabel(card.expiry_month, card.expiry_year);
+  const expiry = secrets?.expiry || maskedExpiry;
 
   return (
     <View
       testID={testID ?? `debit-card-face-${card.masked_last4}`}
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Debit card ending ${card.masked_last4}, ${accountLabel}, ${
-        frozen ? 'frozen' : 'active'
-      }`}
+      accessibilityLabel={
+        (secrets
+          ? `Debit card number ${groupPan(secrets.pan)}, expires ${expiry}, CVV ${
+              secrets.cvv
+            }, cardholder ${holder}, ${accountLabel}${frozen ? ', frozen' : ''}`
+          : `Debit card ending ${card.masked_last4}, expires ${maskedExpiry}, cardholder ${holder}, ${accountLabel}, ${
+              frozen ? 'frozen' : 'active'
+            }`) + (!frozen && countdownSeconds == null ? ', contactless payment' : '')
+      }
       style={styles.face}
     >
       <CardBackdrop />
-      <BrandRow frozen={frozen} />
+      <BrandRow frozen={frozen} countdownSeconds={secrets ? countdownSeconds : null} />
       <Chip />
       <Text
+        testID={secrets ? 'revealed-card-number' : undefined}
         variant="amount"
         color={colors.textInverse}
         tabularNums
@@ -150,7 +188,7 @@ export function DigitalCardFace({ card, cardholderName, testID }: DigitalCardFac
         maxFontSizeMultiplier={TEXT_MAX_SCALE}
         style={styles.cardNumber}
       >
-        {groupedCardMask(card.masked_last4)}
+        {secrets ? groupPan(secrets.pan) : groupedCardMask(card.masked_last4)}
       </Text>
       <View style={styles.footer}>
         <View style={styles.footerColumn}>
@@ -171,15 +209,28 @@ export function DigitalCardFace({ card, cardholderName, testID }: DigitalCardFac
             {accountLabel}
           </Text>
         </View>
-        <Text
-          variant="caption"
-          color={colors.textInverse}
-          tabularNums
-          maxFontSizeMultiplier={TEXT_MAX_SCALE}
-          style={styles.validThru}
-        >
-          {`VALID THRU ${expiryLabel(card.expiry_month, card.expiry_year)}`}
-        </Text>
+        <View style={styles.footerRight}>
+          <Text
+            variant="caption"
+            color={colors.textInverse}
+            tabularNums
+            maxFontSizeMultiplier={TEXT_MAX_SCALE}
+            style={styles.validThru}
+          >
+            {`VALID THRU ${expiry}`}
+          </Text>
+          {secrets ? (
+            <Text
+              testID="revealed-card-cvv"
+              variant="caption"
+              color={colors.textInverse}
+              tabularNums
+              maxFontSizeMultiplier={TEXT_MAX_SCALE}
+            >
+              {`CVV ${secrets.cvv}`}
+            </Text>
+          ) : null}
+        </View>
       </View>
       {frozen ? <FrozenOverlay /> : null}
     </View>
@@ -202,8 +253,8 @@ export function CreditCardFace({ card, cardholderName, testID }: CreditCardFaceP
       testID={testID ?? `credit-card-face-${card.masked_last4}`}
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Credit card ending ${card.masked_last4}, ${
-        frozen ? 'frozen' : 'active'
+      accessibilityLabel={`Credit card •• ${card.masked_last4}, cardholder ${holder}, ${
+        frozen ? 'frozen' : 'active, contactless payment'
       }`}
       style={styles.face}
     >
@@ -305,6 +356,15 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
+  countdownPill: {
+    minHeight: 28,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   chip: {
     width: 38,
     height: 26,
@@ -333,6 +393,9 @@ const styles = StyleSheet.create({
   },
   footerColumn: {
     flex: 1,
+    gap: spacing.xs,
+  },
+  footerRight: {
     gap: spacing.xs,
   },
   validThru: {

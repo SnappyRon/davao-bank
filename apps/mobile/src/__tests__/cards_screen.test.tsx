@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { AppState } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 
 declare const global: { IS_REACT_ACT_ENVIRONMENT?: boolean };
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,6 +22,7 @@ const mockRouteParams = {
 };
 
 let mockHideBalance = false;
+let mockAccountsLoading = false;
 const mockToastShow = jest.fn();
 const mockSetStringAsync = jest.fn();
 const mockGetUser = jest.fn();
@@ -101,7 +109,7 @@ jest.mock('../context/PasswordPromptContext', () => ({
 jest.mock('../hooks/useFeatureAccounts', () => ({
   useFeatureAccounts: () => ({
     accounts: mockAccounts,
-    accountsLoading: false,
+    accountsLoading: mockAccountsLoading,
     accountError: null,
     loadAccounts: jest.fn(),
   }),
@@ -142,7 +150,9 @@ import {
   CARD_ACTIVITY_EMPTY_COPY,
   CardsScreen,
   CARDS_EMPTY_COPY,
+  CARDS_ERROR_COPY,
 } from '../screens/CardsScreen';
+import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { CardDetailScreen } from '../screens/CardDetailScreen';
 import { CardStatementScreen } from '../screens/CardStatementScreen';
 import { SERVICES_ENABLED } from '../screens/MoreServicesScreen';
@@ -259,6 +269,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockHideBalance = false;
+    mockAccountsLoading = false;
     mockAccounts = [savingsAccount, checkingAccount];
     mockFocusCleanups.length = 0;
     mockAppStateListeners = [];
@@ -355,7 +366,7 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.getByText('Frozen')).toBeTruthy();
     expect(screen.getByTestId('card-frozen-overlay')).toBeTruthy();
     expect(screen.getAllByTestId('card-contactless-mark').length).toBe(2);
-    expect(screen.getAllByLabelText('Contactless payment').length).toBe(2);
+    expect(screen.getAllByLabelText(/contactless payment/).length).toBe(2);
     expect(screen.getByTestId('selected-card-label')).toBeTruthy();
     expect(screen.getAllByText('Savings •• 8921').length).toBeGreaterThan(1);
     expect(screen.getByText('Card 1 of 3')).toBeTruthy();
@@ -420,7 +431,10 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(screen.queryByText(/biller/i)).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Show details' }));
-    expect(mockNavigate).toHaveBeenCalledWith('CardDetail', { card: debitCard });
+    expect(mockNavigate).toHaveBeenCalledWith('CardDetail', {
+      card: debitCard,
+      focus: 'details',
+    });
   });
 
   it('uses an eye icon for Show details and no card-brand logos', async () => {
@@ -560,7 +574,8 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
 
     await render(<CardsScreen />);
 
-    expect(await screen.findByText(CARDS_EMPTY_COPY)).toBeTruthy();
+    expect(await screen.findByText(CARDS_ERROR_COPY)).toBeTruthy();
+    expect(screen.queryByText(CARDS_EMPTY_COPY)).toBeNull();
     expect(screen.queryByText(/permission denied/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 
@@ -584,8 +599,11 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(SERVICES_ENABLED.has('credit_card')).toBe(true);
   });
 
-  it('reveals secrets only after step-up and hides them after 30 seconds', async () => {
+  it('reveals full card secrets on the card face with an announced 30-second countdown', async () => {
     jest.useFakeTimers();
+    const announceSpy = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
     mockRouteParams.CardDetail = { card: debitCard };
     await render(<CardDetailScreen />);
 
@@ -597,9 +615,27 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
       );
     });
     expect(mockRevealCardSecrets).toHaveBeenCalledWith(expect.anything(), 'debit-1');
-    expect(screen.getByText('9900 0000 0000 0003')).toBeTruthy();
-    expect(screen.getByText(/CVV 123/)).toBeTruthy();
-    expect(screen.getByText('Hides in 30s')).toBeTruthy();
+
+    const face = screen.getByTestId('debit-card-face-0003');
+    expect(within(face).getByText('9900 0000 0000 0003')).toBeTruthy();
+    expect(within(face).getByText('VALID THRU 11/29')).toBeTruthy();
+    expect(within(face).getByText('CVV 123')).toBeTruthy();
+    expect(face.props.accessibilityLabel).toMatch(/CVV 123/);
+    expect(face.props.accessibilityLabel).toMatch(/cardholder Juan Davao/);
+
+    const countdown = screen.getByTestId('card-details-countdown');
+    expect(within(countdown).getByText('Hides in 30s')).toBeTruthy();
+    expect(countdown.props.accessibilityLiveRegion).toBe('polite');
+    // Copy controls sit directly below the face, not inside its image stop.
+    const revealSection = screen.getByTestId('card-reveal-section');
+    expect(
+      within(revealSection).getByRole('button', { name: 'Copy card number' })
+    ).toBeTruthy();
+    expect(
+      within(revealSection).getByRole('button', { name: 'Copy expiry' })
+    ).toBeTruthy();
+    expect(within(revealSection).getByRole('button', { name: 'Copy CVV' })).toBeTruthy();
+    expect(within(face).queryByRole('button', { name: 'Copy card number' })).toBeNull();
 
     await act(async () => {
       jest.advanceTimersByTime(1_000);
@@ -610,7 +646,9 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
       jest.advanceTimersByTime(29_000);
     });
     expect(screen.queryByText('9900 0000 0000 0003')).toBeNull();
+    expect(screen.getByText('•••• •••• •••• 0003')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Show card details/ })).toBeTruthy();
+    expect(announceSpy).toHaveBeenCalledWith('Card details hidden');
   });
 
   it('does not call the reveal RPC when step-up is cancelled', async () => {
@@ -626,6 +664,9 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     expect(
       await screen.findByText('Authorization cancelled. No card details were shown.')
     ).toBeTruthy();
+    const alert = screen.getByTestId('card-detail-error');
+    expect(alert.props.accessibilityRole).toBe('alert');
+    expect(alert.props.accessibilityLiveRegion).toBe('polite');
     expect(mockRevealCardSecrets).not.toHaveBeenCalled();
   });
 
@@ -771,6 +812,9 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     await waitFor(() => {
       expect(screen.getByText('Not authorized. Nothing was sent.')).toBeTruthy();
     });
+    const alert = screen.getByTestId('card-payment-error');
+    expect(alert.props.accessibilityRole).toBe('alert');
+    expect(alert.props.accessibilityLiveRegion).toBe('polite');
     expect(mockPayCardBill).not.toHaveBeenCalled();
   });
 
@@ -804,5 +848,232 @@ describe('Phase 9 · Stage 9L — Cards screens', () => {
     const secondKey = mockPayCardBill.mock.calls[1][1].idempotencyKey;
     expect(firstKey).toBeTruthy();
     expect(secondKey).toBe(firstKey);
+  });
+
+  it('jumps to the credit card from the account picker even with many accounts', async () => {
+    mockFetchMyCards.mockResolvedValue({
+      data: { debit_cards: manyDebitCards, credit_card: creditCard, statements: [] },
+      error: null,
+    });
+    mockAccounts = manyAccounts;
+
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose account' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Credit card •• 0099' })
+    );
+
+    expect(screen.getByText('Card 16 of 16')).toBeTruthy();
+    expect(screen.getAllByText('Credit card •• 0099').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Credit card •• 0099' })).toBeNull();
+  });
+
+  it('navigates to the statement from the credit card action row', async () => {
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    await fireEvent.press(screen.getByRole('button', { name: 'Go to card 3' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'View statement' }));
+    expect(mockNavigate).toHaveBeenCalledWith('CardStatement', { statement, creditCard });
+  });
+
+  it('disables View statement when no statement exists', async () => {
+    mockFetchMyCards.mockResolvedValue({
+      data: { debit_cards: [debitCard], credit_card: creditCard, statements: [] },
+      error: null,
+    });
+    mockFetchCardStatement.mockResolvedValue({ data: null, error: null });
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    await fireEvent.press(screen.getByRole('button', { name: 'Go to card 2' }));
+
+    const statementButton = screen.getByRole('button', {
+      name: 'View statement, no statement available',
+    });
+    expect(statementButton.props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(statementButton);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('opens the limits view directly from the Limits action', async () => {
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    await fireEvent.press(screen.getByRole('button', { name: 'Limits' }));
+    expect(mockNavigate).toHaveBeenCalledWith('CardDetail', {
+      card: debitCard,
+      focus: 'limits',
+    });
+  });
+
+  it('puts the daily limit first when the limits focus is requested', async () => {
+    mockRouteParams.CardDetail = { card: debitCard, focus: 'limits' };
+    await render(<CardDetailScreen />);
+    expect(await screen.findByText('Card limits')).toBeTruthy();
+    expect(screen.getByTestId('daily-limit-section')).toBeTruthy();
+    const source = fs.readFileSync(
+      path.join(__dirname, '../screens/CardDetailScreen.tsx'),
+      'utf8'
+    );
+    expect(source).toMatch(/limitsFirst \? \([\s\S]{0,120}dailyLimitSection/);
+  });
+
+  it('does not open an empty account picker while accounts are loading', async () => {
+    mockAccountsLoading = true;
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    const choose = screen.getByRole('button', { name: 'Choose account' });
+    expect(choose.props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(choose);
+    expect(screen.queryByTestId('account-picker-loading')).toBeNull();
+  });
+
+  it('shows a loading state inside the account picker instead of a blank sheet', async () => {
+    await render(
+      <AccountPickerSheet
+        visible
+        accounts={[]}
+        selectedAccountId={null}
+        hideBalance={false}
+        loading
+        onSelect={jest.fn()}
+        onClose={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId('account-picker-loading')).toBeTruthy();
+    expect(screen.getByText('Loading accounts…')).toBeTruthy();
+  });
+
+  it('returns to the cards list after a successful replacement', async () => {
+    mockRouteParams.CardDetail = { card: debitCard };
+    await render(<CardDetailScreen />);
+
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Replace card' })[0]);
+    await fireEvent.press(
+      await screen
+        .findAllByRole('button', { name: 'Replace card' })
+        .then((buttons) => buttons[buttons.length - 1])
+    );
+
+    await waitFor(() => expect(mockReplaceCard).toHaveBeenCalledWith(expect.anything()));
+    expect(mockToastShow).toHaveBeenCalledWith('Card replaced');
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the saved limit and remaining amount immediately after a successful save', async () => {
+    const savedCard = {
+      ...debitCard,
+      daily_limit_cents: 25_000,
+      remaining_card_day_spend_cents: 21_000,
+    };
+    mockSetCardDailyLimit.mockResolvedValueOnce({
+      data: { success: true, daily_limit_cents: 25_000 },
+      error: null,
+    });
+    mockFetchMyCards.mockResolvedValue({
+      data: {
+        debit_cards: [savedCard, frozenDebitCard],
+        credit_card: creditCard,
+        statements: [statement],
+      },
+      error: null,
+    });
+    mockRouteParams.CardDetail = { card: debitCard };
+    await render(<CardDetailScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Daily card limit'), '250.00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save daily limit' }));
+
+    await waitFor(() => {
+      expect(mockToastShow).toHaveBeenCalledWith('Daily limit updated to ₱250.00');
+    });
+    expect(mockFetchMyCards).toHaveBeenCalledWith(expect.anything());
+    await waitFor(() => {
+      expect(screen.getByLabelText('Daily card limit').props.value).toBe('250.00');
+    });
+    expect(screen.getByText('₱210.00')).toBeTruthy();
+  });
+
+  it('leaves the limit unchanged when step-up is cancelled', async () => {
+    mockConfirmMoneyAction.mockResolvedValueOnce({
+      success: false,
+      cancelled: true,
+    });
+    mockRouteParams.CardDetail = { card: debitCard };
+    await render(<CardDetailScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Daily card limit'), '250.00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save daily limit' }));
+
+    expect(
+      await screen.findByText('Authorization cancelled. The limit was not changed.')
+    ).toBeTruthy();
+    expect(mockSetCardDailyLimit).not.toHaveBeenCalled();
+    expect(mockFetchMyCards).not.toHaveBeenCalled();
+    expect(mockToastShow).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Daily card limit').props.value).toBe('250.00');
+    expect(screen.getByText('₱300,000.00')).toBeTruthy();
+  });
+
+  it('shows a placeholder instead of ₱0.00 while the payment amount is invalid', async () => {
+    mockRouteParams.CardStatement = { statement, creditCard };
+    await render(<CardStatementScreen />);
+
+    await fireEvent.changeText(screen.getByDisplayValue('2500.00'), '');
+
+    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pay ₱0.00' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pay' })).toBeTruthy();
+  });
+
+  it('announces the freeze busy state while the RPC is pending', async () => {
+    let resolveFreeze: (() => void) | undefined;
+    mockSetCardFrozen.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFreeze = () =>
+            resolve({ data: { success: true, status: 'frozen' }, error: null });
+        })
+    );
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Freeze' }));
+
+    const busyButton = await screen.findByRole('button', { name: 'Freezing card…' });
+    expect(busyButton.props.accessibilityState.busy).toBe(true);
+    expect(busyButton.props.accessibilityState.disabled).toBe(true);
+    await act(async () => resolveFreeze?.());
+  });
+
+  it('hides decorative card layers while exposing the visible face text once', async () => {
+    await render(<CardsScreen />);
+    await screen.findByTestId('card-carousel');
+    const face = screen.getByTestId('debit-card-face-0003');
+    expect(face.props.accessibilityLabel).toMatch(/Debit card ending 0003/);
+    expect(face.props.accessibilityLabel).toMatch(/expires 11\/29/);
+    expect(face.props.accessibilityLabel).toMatch(/Savings •• 8921/);
+    for (const id of ['card-chip', 'card-contactless-mark', 'card-frozen-overlay']) {
+      expect(
+        screen.getAllByTestId(id).every((node) => node.props.accessible === false)
+      ).toBe(true);
+    }
+  });
+
+  it('uses theme tokens for card metrics and 1.4 font caps for payment amounts', () => {
+    const read = (relative: string) =>
+      fs.readFileSync(path.join(__dirname, relative), 'utf8');
+    const listSource = read('../screens/CardsScreen.tsx');
+    const detailSource = read('../screens/CardDetailScreen.tsx');
+    const statementSource = read('../screens/CardStatementScreen.tsx');
+    const resultSource = read('../components/ResultView.tsx');
+
+    expect(listSource).toMatch(/minHeight: size\.touch/);
+    expect(detailSource).toMatch(/minHeight: size\.touch/);
+    expect(statementSource).toMatch(/gap: spacing\.xs/);
+    expect(listSource).not.toMatch(/minHeight: 44/);
+    expect(detailSource).not.toMatch(/minHeight: 44/);
+    expect(statementSource).not.toMatch(/gap: 2,/);
+    expect(statementSource).toMatch(/maxFontSizeMultiplier=\{TEXT_MAX_SCALE\}/);
+    expect(resultSource).toMatch(/maxFontSizeMultiplier=\{1\.4\}/);
   });
 });
