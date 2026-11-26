@@ -858,12 +858,23 @@ function runContractValidations() {
     "Money functions (transfer, deposit, withdraw) reject suspended callers with 'Your profile is suspended'"
   );
 
+  const suspendedScreenExists = /export\s+function\s+SuspendedScreen\b/.test(
+    mobileSuspendedCode
+  );
+  const suspendedProfileRendersScreen =
+    mobileHomeCode.includes("profile?.status === 'suspended'") &&
+    /return\s*<\s*SuspendedScreen\b/.test(mobileHomeCode);
+  const suspendedScreenLeaksMoneyAction =
+    /\b(TransferModal|PayBillsModal|QRHubModal|ScheduledPaymentsModal|create_payment_request)\b/.test(
+      mobileSuspendedCode
+    ) || /\b(transfer|deposit|withdraw)\s*\(/.test(mobileSuspendedCode);
+
   assert(
     'Fix2-MobileSuspendedScreen',
-    mobileSuspendedCode.includes('Your account is suspended — contact Davao Bank') &&
-      mobileHomeCode.includes("profile?.status === 'suspended'") &&
-      mobileHomeCode.includes('<SuspendedScreen'),
-    'Mobile app displays dedicated SuspendedScreen after login and hides money actions'
+    suspendedScreenExists &&
+      suspendedProfileRendersScreen &&
+      !suspendedScreenLeaksMoneyAction,
+    'Mobile app renders dedicated SuspendedScreen for suspended profiles and exposes no money actions'
   );
 
   // Fix 3: Audit Forgery Prevention
