@@ -171,19 +171,25 @@ export function HomeBalanceCard({
           </Text>
         )}
         {hasMultipleAccounts ? (
+          // One Text run keeps the label and amount on the same baseline; the
+          // inline amount keeps its own 1-line/capped style and wraps below the
+          // label when the total is too wide.
           <Text
             variant="label"
             color={colors.primaryTint}
             maxFontSizeMultiplier={AMOUNT_MAX_FONT_SCALE}
             accessibilityLabel={hideBalance ? 'All accounts, amount hidden' : undefined}
+            testID="all-accounts-line"
           >
             All accounts{' '}
             <AmountText
+              inline
               amountCentavos={totalBalance}
               hidden={hideBalance}
               variant="label"
               color={colors.primaryTint}
               showSign={false}
+              maxFontSizeMultiplier={AMOUNT_MAX_FONT_SCALE}
             />
           </Text>
         ) : null}
