@@ -20,6 +20,11 @@ export interface DigitalDebitCard {
   daily_limit_cents: number;
   remaining_card_day_spend_cents: number | null;
   linked_account_id: string;
+  /** Owner-scoped display metadata from get_my_cards; never a full account number. */
+  display_number?: string | null;
+  linked_account_last4?: string | null;
+  linked_account_type?: string | null;
+  linked_account_label?: string | null;
 }
 
 export interface CreditCardSummary {
@@ -61,6 +66,8 @@ export interface CardTransaction {
   reference: string;
   amount_cents: number;
   created_at: string | null;
+  /** Server-built kind: card_merchant_payment (debit) or card_payment (credit). */
+  type?: string | null;
 }
 
 export interface RevealedCardSecrets {
@@ -155,14 +162,33 @@ function normalizeDebitCard(value: unknown): DigitalDebitCard | null {
     online_purchases_enabled: online === undefined ? true : Boolean(online),
     daily_limit_cents: asNumber(pick(row, 'daily_limit_cents'), 0),
     remaining_card_day_spend_cents:
-      pick(row, 'remaining_card_day_spend_cents', 'remaining_daily_spend_cents') ===
-      undefined
+      pick(
+        row,
+        'remaining_card_day_spend_cents',
+        'remaining_daily_cents',
+        'remaining_daily_spend_cents'
+      ) === undefined
         ? null
         : asNumber(
-            pick(row, 'remaining_card_day_spend_cents', 'remaining_daily_spend_cents'),
+            pick(
+              row,
+              'remaining_card_day_spend_cents',
+              'remaining_daily_cents',
+              'remaining_daily_spend_cents'
+            ),
             0
           ),
     linked_account_id: asString(pick(row, 'linked_account_id')),
+    display_number: asOptionalString(pick(row, 'display_number')),
+    linked_account_last4: asOptionalString(
+      pick(row, 'linked_account_last4', 'account_last4')
+    ),
+    linked_account_type: asOptionalString(
+      pick(row, 'linked_account_type', 'account_type')
+    ),
+    linked_account_label: asOptionalString(
+      pick(row, 'linked_account_label', 'account_label', 'label')
+    ),
   };
 }
 
@@ -253,6 +279,7 @@ function normalizeCardTransaction(value: unknown): CardTransaction | null {
     reference: asString(pick(row, 'reference', 'formatted_reference')),
     amount_cents: asNumber(pick(row, 'amount_cents', 'amount_centavos'), 0),
     created_at: asOptionalString(pick(row, 'created_at')),
+    type: asOptionalString(pick(row, 'type')),
   };
 }
 
@@ -457,7 +484,10 @@ export async function setCardDailyLimit(
   const id = requireId(cardId, 'card');
   if (!id) return { data: null, error: 'Card is required' };
   if (!Number.isInteger(limitCents) || limitCents <= 0 || limitCents > 500000000) {
-    return { data: null, error: 'Daily limit must be between ₱0.01 and ₱5,000,000.00' };
+    return {
+      data: null,
+      error: 'Daily limit must be greater than zero and within the bank maximum.',
+    };
   }
   try {
     const { data, error } = await client.rpc('set_card_daily_limit', {

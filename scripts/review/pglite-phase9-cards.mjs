@@ -105,7 +105,8 @@ export async function runPhase9CardsTests({ as, su, cust, one, bal, ok, U, A, B 
      d.pan_ciphertext, d.cvv_ciphertext
     from public.digital_debit_cards d order by d.created_at`);
   ok('9H S1/S2: every stored fake PAN is in the 9900...00-99 range, fails Luhn, and matches masked last4',
-    cards.length === 2 && cards.every(c =>
+    cards.length >= 2 && cards.some(c => c.user_id === U.A) && cards.some(c => c.user_id === U.B) &&
+    cards.every(c =>
       /^99000000000000[0-9][0-9]$/.test(c.pan) && !luhnValid(c.pan) &&
       c.masked_last4 === c.pan.slice(-4) && /^[0-9]{3}$/.test(c.cvv)),
     JSON.stringify(cards.map(c => ({ pan: c.pan, cvv: c.cvv, masked: c.masked_last4 }))));

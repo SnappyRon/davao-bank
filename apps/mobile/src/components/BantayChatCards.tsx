@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   colors,
+  elevation,
   radius,
   spacing,
   type BantayChatActivityItem,
@@ -12,6 +13,8 @@ import { useSettings } from '../context/SettingsContext';
 import { AmountText } from './AmountText';
 import { Card } from './Card';
 import { Text } from './Text';
+
+const TEXT_SCALE = 1.4;
 
 /** App-owned display for server-fetched cards. No card is interactive. */
 export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] }) {
@@ -24,32 +27,44 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
     <View style={styles.stack} testID="bantay-chat-cards">
       {visible.map((card, index) => {
         switch (card.type) {
-          case 'balance':
+          case 'balance': {
+            const accounts = card.accounts ?? [];
             return (
               <Card
                 key={`balance-${index}`}
                 style={styles.card}
-                accessibilityLabel="Balances"
+                accessibilityLabel={`Balance. ${accounts
+                  .map(
+                    (account) =>
+                      `${account.label}, ${spokenAmount(account.balance_centavos, hideBalance)}`
+                  )
+                  .join('. ')}`}
               >
-                <Text variant="label" color={colors.ink}>
-                  Balances
+                <Text
+                  variant="label"
+                  color={colors.ink}
+                  maxFontSizeMultiplier={TEXT_SCALE}
+                >
+                  Balance
                 </Text>
-                {card.accounts?.map((account, accountIndex) => (
+                {accounts.map((account, accountIndex) => (
                   <View
                     key={`${account.label}-${accountIndex}`}
                     style={styles.row}
-                    accessibilityLabel={`${account.label} balance`}
+                    accessible={false}
                   >
                     <Text
                       variant="body"
                       color={colors.textSecondary}
                       style={styles.rowLabel}
+                      maxFontSizeMultiplier={TEXT_SCALE}
                     >
                       {account.label}
                     </Text>
                     <AmountText
                       amountCentavos={account.balance_centavos}
                       hidden={hideBalance}
+                      hiddenText="Hidden"
                       variant="bodyStrong"
                       showSign={false}
                     />
@@ -57,17 +72,28 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
                 ))}
               </Card>
             );
-          case 'recent_activity':
+          }
+          case 'recent_activity': {
+            const items = card.items ?? [];
             return (
               <Card
                 key={`activity-${index}`}
                 style={styles.card}
-                accessibilityLabel="Recent activity"
+                accessibilityLabel={`Recent activity. ${items
+                  .map(
+                    (item) =>
+                      `${item.title}, ${spokenAmount(item.amount_centavos, hideBalance)}`
+                  )
+                  .join('. ')}`}
               >
-                <Text variant="label" color={colors.ink}>
+                <Text
+                  variant="label"
+                  color={colors.ink}
+                  maxFontSizeMultiplier={TEXT_SCALE}
+                >
                   Recent activity
                 </Text>
-                {card.items?.map((item, itemIndex) => (
+                {items.map((item, itemIndex) => (
                   <ActivityLine
                     key={`${item.title}-${itemIndex}`}
                     item={item}
@@ -76,17 +102,30 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
                 ))}
               </Card>
             );
-          case 'monthly_spending':
+          }
+          case 'monthly_spending': {
+            const categories = card.categories ?? [];
             return (
               <Card
                 key={`spending-${index}`}
                 style={styles.card}
-                accessibilityLabel="Monthly spending"
+                accessibilityLabel={`Monthly spending${
+                  card.month ? ` in ${card.month}` : ''
+                }. ${categories
+                  .map(
+                    (category) =>
+                      `${category.name}, ${spokenAmount(category.amount_centavos, hideBalance)}`
+                  )
+                  .join('. ')}`}
               >
-                <Text variant="label" color={colors.ink}>
+                <Text
+                  variant="label"
+                  color={colors.ink}
+                  maxFontSizeMultiplier={TEXT_SCALE}
+                >
                   {card.month ? `Spending in ${card.month}` : 'Monthly spending'}
                 </Text>
-                {card.categories?.map((category, categoryIndex) => (
+                {categories.map((category, categoryIndex) => (
                   <SpendingLine
                     key={`${category.name}-${categoryIndex}`}
                     category={category}
@@ -95,22 +134,38 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
                 ))}
               </Card>
             );
+          }
           case 'daily_limit':
             return (
               <Card
                 key={`limit-${index}`}
                 style={styles.card}
-                accessibilityLabel="Daily limit"
+                accessibilityLabel={`Daily limit. Limit ${spokenAmount(
+                  card.limit_centavos ?? 0,
+                  hideBalance
+                )}. Remaining today ${spokenAmount(
+                  card.remaining_centavos ?? 0,
+                  hideBalance
+                )}.`}
               >
-                <Text variant="label" color={colors.ink}>
+                <Text
+                  variant="label"
+                  color={colors.ink}
+                  maxFontSizeMultiplier={TEXT_SCALE}
+                >
                   Daily limit
                 </Text>
-                <Text variant="caption" color={colors.textSecondary}>
+                <Text
+                  variant="caption"
+                  color={colors.textSecondary}
+                  maxFontSizeMultiplier={TEXT_SCALE}
+                >
                   Remaining today
                 </Text>
                 <AmountText
                   amountCentavos={card.remaining_centavos ?? 0}
                   hidden={hideBalance}
+                  hiddenText="Hidden"
                   variant="h2"
                   showSign={false}
                 />
@@ -129,13 +184,18 @@ export function BantayChatCards({ cards }: { cards: readonly BantayChatCard[] })
                     />
                   ) : null}
                 </View>
-                <View style={styles.row}>
-                  <Text variant="caption" color={colors.textSecondary}>
+                <View style={styles.row} accessible={false}>
+                  <Text
+                    variant="caption"
+                    color={colors.textSecondary}
+                    maxFontSizeMultiplier={TEXT_SCALE}
+                  >
                     Limit
                   </Text>
                   <AmountText
                     amountCentavos={card.limit_centavos ?? 0}
                     hidden={hideBalance}
+                    hiddenText="Hidden"
                     variant="caption"
                     showSign={false}
                   />
@@ -163,12 +223,16 @@ function ActivityLine({
       ? 'incoming'
       : 'outgoing';
   return (
-    <View style={styles.activityRow}>
+    <View style={styles.activityRow} accessible={false}>
       <View style={styles.activityMain}>
-        <Text variant="bodyStrong" color={colors.ink} numberOfLines={1}>
+        <Text variant="bodyStrong" color={colors.ink} maxFontSizeMultiplier={TEXT_SCALE}>
           {item.title}
         </Text>
-        <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
+        <Text
+          variant="caption"
+          color={colors.textSecondary}
+          maxFontSizeMultiplier={TEXT_SCALE}
+        >
           {`${item.masked_counterparty} · ${formatWhen(item.occurred_at)}`}
         </Text>
       </View>
@@ -176,6 +240,7 @@ function ActivityLine({
         amountCentavos={item.amount_centavos}
         direction={direction}
         hidden={hidden}
+        hiddenText="Hidden"
         variant="bodyStrong"
       />
     </View>
@@ -190,18 +255,31 @@ function SpendingLine({
   hidden: boolean;
 }) {
   return (
-    <View style={styles.row}>
-      <Text variant="body" color={colors.textSecondary} style={styles.rowLabel}>
+    <View style={styles.row} accessible={false}>
+      <Text
+        variant="body"
+        color={colors.textSecondary}
+        style={styles.rowLabel}
+        maxFontSizeMultiplier={TEXT_SCALE}
+      >
         {category.name}
       </Text>
       <AmountText
         amountCentavos={category.amount_centavos}
         hidden={hidden}
+        hiddenText="Hidden"
         variant="bodyStrong"
         showSign={false}
       />
     </View>
   );
+}
+
+function spokenAmount(centavos: number, hidden: boolean): string {
+  if (hidden) return 'Amount hidden';
+  const sign = centavos < 0 ? 'minus ' : '';
+  const pesos = Math.round(Math.abs(centavos) / 100).toLocaleString('en-US');
+  return `${sign}${pesos} pesos`;
 }
 
 function usedPercent(limit: number | undefined, remaining: number | undefined): number {
@@ -228,11 +306,13 @@ function formatWhen(iso: string): string {
 
 const styles = StyleSheet.create({
   stack: {
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   card: {
     gap: spacing.sm,
-    padding: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    ...elevation.card,
   },
   row: {
     minHeight: 40,

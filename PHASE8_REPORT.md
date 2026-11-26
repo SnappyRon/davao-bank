@@ -401,9 +401,123 @@ npx jest           -> Test Suites: 84 passed, 84 total
 npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
 ```
 
+## Phase 8 · Stage 8U — Bantay chat polish
+
+Commit: `Phase 8 · Stage 8U — Bantay chat polish` (this commit).
+
+Implemented the authoritative polish spec from `git show phase-8-chat-polish:docs/design/phase-8-bantay-chat-polish.md` on top of merge `829254a` (`Phase 9 · Merge — phase-8-protective-freeze-admin`).
+
+- Welcome empty state: decorative 32 pt Kada, `Hi, I'm Bantay.`, purpose line, four curated questions and `About this chat`; exact info-sheet body, no greeting disclaimer.
+- Assistant cell fixed order: decorative 24 pt avatar, answer-first lead, one source tag (rendered cards → `Your account data`; guide → `Answer from Bantay's guide`; real alert check → `Checked: your security alerts`; otherwise none), non-interactive cards, ≤2 actions, `Show more`/detail, time caption. The duplicate checked note and its hide control are removed; progress is transient.
+- Shared `BantayChatResponse` now carries optional `detail`, strictly normalized (safe text only, capped); the app hides it behind `Show more`/`Show less` and includes disclosure state in the combined accessibility label.
+- Composer: no visible `Message` label, placeholder `Ask Bantay about your account security…`, a11y name `Message Bantay`, 52 pt four-line input with 500-char counter above 450, 44 pt icon-only Send with explicit disabled state in exactly the specified conditions.
+- One pinned footer trust line; one quick-reply rail directly above the composer after the first message; Asia/Manila day separators and per-exchange time captions; polite announcements for steps, answers and errors; Reduce Motion static dot.
+- Exact copy for send failure, offline, daily/minute limit, fallback, clear failure, no-guide and out-of-scope, each with at most one retry path; draft and history preserved on failure.
+- Shared `Card`, `Chip`, `Button` and `AmountText` gained opt-in labelled focus stops / 1.4× text caps for the non-interactive cards; no new dependencies.
+- Rollout guard: the merged Edge Function still has no 8R cards or `detail`, so the data chip `What's my daily limit?` is replaced by `Is my account locked?` in the welcome card and hidden from the composer rail (`BANTAY_CARDS_SHIPPED = false`). No band prose or card-incoming claim is rendered.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 85 passed, 85 total
+                      Tests:       781 passed, 781 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Fix — Bantay chat footer overlaps latest message
+
+Commit: `Phase 8 · Fix — Bantay chat footer overlaps latest message` (this commit).
+
+After `git merge phase-8-integration` fast-forwarded `2fe90d1` → `f08f942`, the owner's screenshot showed the newest assistant answer and its action hidden behind the sticky footer. `FeatureScreen` now exposes host scroll/test hooks and measures the sticky footer with `onLayout`; the chat body reserves `measured footer height + safe-area inset`, so a four-line composer or a growing footer cannot cover the newest answer. The existing `KeyboardAvoidingView` plus keyboard show/hide listeners keep the bottom in view across keyboard transitions. Replies, step changes and footer-layout changes auto-scroll only when the customer is already at the bottom; otherwise a small `New message ↓` pill is shown and dismisses on tap. The single disclaimer moved out of the footer to the first item of the conversation; suggestion chips no longer reappear after chat starts, keeping the footer to the input row plus conditional offline/limit/pill feedback. Assistant actions now live inside the assistant bubble so `See activity` is aligned with its answer instead of floating.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 85 passed, 85 total
+                      Tests:       783 passed, 783 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+## Phase 8 · Fix — Bantay chat polish review findings
+
+Commit: `Phase 8 · Fix — Bantay chat polish review findings` (this commit).
+
+Applied all five `ux-reviewer` REJECT findings:
+
+1. **Minute limit** — the footer now shows a live seconds countdown and the Send button re-enables automatically at the end of the 60-second window with one polite `You can send again.` announcement. A fake-timer RNTL test advances the clock to 30 s and to the full window, checks the countdown, the re-enabled Send and a successful follow-up message.
+2. **Legitimate questions are not blocked** — per the owner's decision, no client guard is added. The `What's my daily limit?` welcome chip is restored, cards render only when the server supplies them, and the shared `daily-limit` guide now explains how limits work without claiming chat can show the exact limit or change it. Articles are matched before the server-side pre-refusal, so approved questions are still answered.
+3. **One timestamp per exchange** — time is computed once from the exchange's user message and rendered on the assistant answer (or on a failed/unanswered user cell), never twice on a normal exchange.
+4. **Lead ≤25 words** — the visible lead is the first sentence capped at 25 words; the remaining sentences move behind `Show more` instead of a second always-visible paragraph.
+5. **One About control** — the header About button is hidden while the welcome card is visible, so the welcome state has exactly one `About this chat` control.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 85 passed, 85 total
+                        Tests:       787 passed, 787 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allowlist match(es)).
+```
+
+The first parallel `npx jest` run hit 5 s timeouts in the unrelated `fx_rates_screen.test.tsx` and `profile_confirmation.test.tsx` suites under worker contention (`2 failed, 83 passed, 85 total`). Both suites pass in isolation (`Test Suites: 2 passed, 2 total` / `Tests: 3 passed, 3 total`) and the serial full run above is clean.
+
+## Phase 8 · Fix — Show more placement
+
+Commit: `Phase 8 · Fix — Show more placement` (this commit).
+
+After `git merge phase-8-integration --no-edit` fast-forwarded `7b2725a` → `3794ff0`, the owner's screenshot showed `Show more` rendered outside and below the assistant bubble, under the action button, and appearing for answers with no detail. Fixed as follows:
+
+- `Show more` is gated strictly on a normalized non-empty `message.detail`. Multi-sentence replies with no `detail`, and whitespace-only `detail`, render no control and no detail block.
+- The toggle and the revealed detail block now live **inside** the bubble, in the order: answer text (lead + remaining sentences) → `Show more`/`Show less` → expanded detail → source tag/cards → action buttons at the bubble bottom. The old outside-bubble siblings were removed.
+- The toggle keeps `accessibilityState={{ expanded }}`, swaps its accessible label between `Show more` and `Show less`, and the bubble's combined accessibility label reports `Show more, collapsed` / `Show less, expanded`.
+- Remaining sentences of a long reply are rendered as visible body text so no answer content is lost when `detail` is absent.
+- RNTL tests assert the toggle and detail parent is `bantay-chat-answer`, the child order inside the bubble, the collapsed → expanded → collapsed transition with a11y state, and the two no-control cases.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 87 passed, 87 total
+                        Tests:       798 passed, 798 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 199 files (18 justified allowlist match(es)).
+```
+
 ## NOT VERIFIED — chat follow-ups
 
-- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing and server-built account cards: no hosted call or write was made; tests mock the app client/transport.
-- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: this commit is the app-side card renderer only.
-- NOT VERIFIED — device, VoiceOver, Maestro and Playwright rendering, including the composer screenshot and card accessibility labels.
-- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges.
+- NOT VERIFIED — live `bantay-chat` streaming, SSE step timing, server-built account cards and the optional `detail` field: no hosted call or write was made; tests mock the app client/transport. The rollout guard is active until backend 8R ships.
+- NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: unchanged backend work.
+- NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering, including the welcome card, composer, card focus stops and announcement timing.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to `ux-reviewer`.
+
+## Phase 8 · Fix — compact Bantay security timeline
+
+Commit: `Phase 8 · Fix — compact Bantay security timeline` (this commit), on top of merge `f08f942` (`Phase 8 · Merge — phase-8-bantay-chat-ui (chat polish)`).
+
+`git merge phase-8-integration --no-edit` was completed before editing. The security center now uses one compact, reusable row: one leading icon (no per-row Kada avatar), a `bodyStrong` title and one-line summary truncated at 1.4× text, time on the right, and a `Needs action` pill only when the event needs attention. Tapping a row expands exactly one inline detail with the full explanation, `Explained by Bantay AI` when applicable, and the existing `This was me` / `Not me — lock account` actions. The repeated disclaimer was removed from the center.
+
+Events are grouped newest-first when consecutive events have the same kind and local calendar day; the title gains `×N` and the accessibility label includes the group count. `Needs your attention` appears first, then `Earlier` collapsed by default. The center shows at most five groups plus `See all activity`.
+
+New `SecurityActivity` screen uses a `FlatList`, 20 rows per page through `onEndReached`, pull-to-refresh, `All / Needs attention / Sign-ins / Payments / Account` chips, one top-level disclaimer, skeleton loading and an empty state. `fetchSecurityTimeline` accepts `{ limit, offset }` while numeric callers still work; because the deployed RPC only accepts `p_limit` (capped at 200) and no migration is allowed, paging asks for `offset + limit` and slices locally. Group actions target the newest open event; resolving it shrinks the group and exposes the next one. No database, ledger, idempotency or money-engine code changed.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 70 problems (0 errors, 70 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 86 passed, 86 total
+                      Tests:       789 passed, 789 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allowlist match(es)).
+```
+
+### NOT VERIFIED — compact Bantay security timeline
+
+- NOT VERIFIED — device, VoiceOver expanded state, Dynamic Type at 360/402/440 pt and Maestro rendering: no simulator or device run was made.
+- NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
+- NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.

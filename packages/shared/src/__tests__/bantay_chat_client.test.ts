@@ -152,6 +152,18 @@ describe('Phase 8 · Stage 8O — Bantay chat shared client', () => {
     expect(normalizeBantayChatMessage('ok')).toBe('ok');
   });
 
+  it('keeps optional safe detail for Show more and drops unsafe detail', () => {
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, detail: '• Approve in the money flow.' })
+    ).toEqual({ ...NORMALIZED_ANSWER, detail: '• Approve in the money flow.' });
+    expect(
+      normalizeBantayChatResponse({ ...ANSWER, detail: 'secret\u0000detail' })
+    ).toEqual(NORMALIZED_ANSWER);
+    expect(normalizeBantayChatResponse({ ...ANSWER, detail: 42 })).toEqual(
+      NORMALIZED_ANSWER
+    );
+  });
+
   it('maps transport failures to safe failure reasons without raw text', async () => {
     expect(classifyBantayChatError({ message: 'Network request failed' })).toBe(
       'offline'

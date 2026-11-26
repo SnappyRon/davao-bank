@@ -9,9 +9,11 @@ import {
   AccessibilityInfo,
   KeyboardAvoidingView,
   Keyboard,
+  type StyleProp,
   type ViewStyle,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
@@ -37,14 +39,22 @@ export interface FeatureScreenProps {
   trailingAction?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  style?: ViewStyle;
-  contentContainerStyle?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
   refreshControl?: React.ReactElement;
   /**
    * Optional ref forwarded to the inner body ScrollView so a host screen can
    * programmatically scroll to a section (e.g. the FX converter).
    */
-  scrollViewRef?: React.RefObject<ScrollViewInstance>;
+  scrollViewRef?: React.RefObject<ScrollViewInstance | null>;
+  /** Host test id for the body ScrollView (chat uses it for auto-scroll checks). */
+  scrollViewTestID?: string;
+  /** Host scroll listener, invoked after the shared header-border update. */
+  onScrollViewScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Measured height of the sticky footer, for hosts that need dynamic clearance. */
+  footerOnLayout?: (event: LayoutChangeEvent) => void;
+  /** Host test id for the sticky footer wrapper. */
+  footerTestID?: string;
   /**
    * Receives this screen's back handler so a host `Modal` can route
    * `onRequestClose` (Android back) through the same single guard.
@@ -76,6 +86,10 @@ export function FeatureScreen({
   refreshControl,
   backHandlerRef,
   scrollViewRef,
+  scrollViewTestID,
+  onScrollViewScroll,
+  footerOnLayout,
+  footerTestID,
 }: FeatureScreenProps) {
   const { showConfirmation, confirmSheet } = useConfirmSheet();
   const confirmDiscard = (onDiscard: () => void) =>
@@ -180,6 +194,7 @@ export function FeatureScreen({
     const y = e.nativeEvent.contentOffset.y;
     if (y > 10 && !scrolled) setScrolled(true);
     else if (y <= 10 && scrolled) setScrolled(false);
+    onScrollViewScroll?.(e);
   };
 
   const stepLabel =
@@ -259,6 +274,7 @@ export function FeatureScreen({
       >
         <ScrollView
           ref={scrollViewRef}
+          testID={scrollViewTestID}
           style={styles.scrollView}
           contentContainerStyle={[
             styles.scrollContent,
@@ -281,6 +297,8 @@ export function FeatureScreen({
         {/* Sticky Footer */}
         {footer || stillWorking ? (
           <View
+            testID={footerTestID}
+            onLayout={footerOnLayout}
             style={[
               styles.footer,
               { paddingBottom: Math.max(insets.bottom, spacing.base) },

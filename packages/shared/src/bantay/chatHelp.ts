@@ -64,9 +64,9 @@ export const BANTAY_CHAT_ARTICLES: readonly ChatHelpArticle[] = [
       'whats my daily limit',
     ],
     action: 'open_profile_security',
-    text: 'You can see your limit and how much is left today in Bantay. Lowering a limit takes effect right away. Raising a limit takes effect after 12 hours. Bantay chat can tell you which band your limit is in, but it cannot change it for you.',
+    text: 'You can see your limit and how much is left today in Bantay. Lowering a limit takes effect right away. Raising a limit takes effect after 12 hours. Bantay chat can explain how limits work, but it cannot show your exact limit here or change it for you.',
     taglish:
-      'Makita nimo ang imong limit ug kung pila pa ang nahabilin karon sa Bantay. Ang pagpaubos sa limit molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Ang Bantay chat makatells lang kung unsang banda ang limit, dili kini mausab ang limit.',
+      'Makita nimo ang imong limit ug kung pila pa ang nahabilin karon sa Bantay. Ang pagpaubos sa limit molihok dayon. Ang pagpataas molihok human sa 12 ka oras. Ang Bantay chat makapatin-aw kung giunsa ang limit, apan dili kini makatagna sa eksaktong limit dinhi o mausab kini.',
   },
   {
     id: 'risk-challenge',
