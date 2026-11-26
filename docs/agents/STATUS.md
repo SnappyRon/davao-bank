@@ -4,39 +4,25 @@
 
 ## Now
 
-- **Active phase:** Phase 9 integration into `phase-8-integration` — More-services realism copy pass complete.
-- **Branch:** `phase-8-integration`; this change is a writer-only fix on top of `0c68853`. No rebase, no push.
-- **Active prompt:** captain writer brief — remove simulation/demo/fictional wording from the More-services hub, FX converter, service requests, branch appointments, installment calculator, savings-goals copy and shared copy constants; report to captain only.
-- **Assigned to:** Backup Development Agent (OpenCode); copy cleanup complete, handed back for captain review.
-- **Exact next step:** captain reviews `Phase 9 · Fix — remove simulation wording from More services`, then continues hosted migration, device/Maestro/VoiceOver and Playwright checks.
-- **Last commit:** `Phase 9 · Fix — remove simulation wording from More services` (this commit).
-- **Blockers:** none locally. Hosted migrations, device/Maestro/VoiceOver, Playwright and aal2 staff-session checks NOT VERIFIED (owner/captain). Out-of-scope wording left untouched: sign-up/forgot-password/onboarding footers, `moneyFlow` `REVIEW_FOOTNOTE`, transfer helper text, Apple Wallet disclaimer, admin console.
-- **Active phase:** Phase 8 · Stage 8I — Interactive floating Bantay in isolated worktree `/Users/ronalbert/Personal Projects/davao-bank-kada`, branch `phase-8-kada-float` from `phase-8-integration` tip `0c68853`.
-- **Active prompt:** captain brief — floating Kada per interactive spec `7c1d935`; tap → status bubble, long-press → Bantay security center; no tap-to-chat or long-press-to-chat; chat entry left as a disabled no-op hook.
-- **Assigned to:** Backup Development Agent (OpenCode); implementation complete, handed back for captain review.
-- **Exact next step:** captain reviews the commit and runs device/Maestro/VoiceOver checks. Wiring the chat entry belongs to a later stage, not this one.
-- **Last commit:** `Phase 8 · Stage 8I — Interactive floating Bantay` (hash reported to captain).
-- **Blockers:** none locally. Device, Maestro, VoiceOver and hosted checks NOT VERIFIED (owner/captain). `.env` was symlinked from the main checkout (never read) and `npm ci` run; no push, no hosted writes, no money code touched.
-- **Active phase:** Phase 9 — dedicated test accounts so automated live suites and Playwright admin flows never use the presenter's demo accounts.
-- **Branch:** `phase-9-test-accounts`, worktree `/Users/ronalbert/Personal Projects/davao-bank-test-accounts`, created from `phase-8-integration` (`a33a2d7`) and `npm ci` run. No push, no hosted access, no `.env` read by this agent.
-- **Active prompt:** captain brief (owner approved option 1: dedicated test accounts); report to captain only.
-- **Assigned to:** Backup Development Agent (OpenCode); implementation complete, handed back for captain review.
-- **Exact next step:** captain reviews the dedicated-accounts commit, then runs `npm run seed` to provision the three accounts, followed by the live suites and Playwright admin flow. Device/Maestro/VoiceOver remain with captain/owner.
-- **Last commit:** `Phase 9 · Fix — dedicated test accounts for live suites` (this commit).
-- **Blockers:** none locally. Seed, live suites, Playwright, device/Maestro/VoiceOver and hosted checks NOT VERIFIED — intentionally not run (captain/owner). `AGENTS.md` "Demo accounts" line intentionally unchanged; details in `docs/agents/notes/phase-9-test-accounts.md`.
-
-### Handoff note (2026-11-26, Backup Development Agent)
-
-- `scripts/lib/test-accounts.ts` exports `TEST_CUSTOMER_A` / `TEST_CUSTOMER_B` / `TEST_ADMIN` (optional overrides `TEST_CUSTOMER_A_EMAIL` / `TEST_CUSTOMER_B_EMAIL` / `TEST_ADMIN_EMAIL`). `scripts/seed.ts` adds the three accounts idempotently using `SEED_PASSWORD`; existing seed users unchanged.
-- All eight live suites plus `e2e/admin/mfa-helper.ts` and `e2e/admin/admin-flow.spec.ts` now use those constants; the MFA-reset target is `TEST_CUSTOMER_B`. Pre-existing-authenticator `NOT VERIFIED` guards are byte-identical. Maestro YAML untouched.
-- Checks: `npm run typecheck` exit 0; `npm run lint` `✖ 62 problems (0 errors, 62 warnings)`; `npm run format:check` clean; `npx jest` `Test Suites: 72 passed, 72 total` / `Tests: 609 passed, 609 total` (one pre-existing worker-exit warning); `npm run check:copy` `PASS Copy audit clean across 184 files (17 justified allowlist match(es)).`
-- **Active phase:** Phase 8 · Stage 8I review fixes in worktree `/Users/ronalbert/Personal Projects/davao-bank-kada`, branch `phase-8-kada-float`.
-- **Branch:** `phase-8-kada-float` fast-forwarded to `phase-8-integration` at `e8d3d06` (`git merge`, no rebase, no push) so the wording fix `a33a2d7` is present. Original stage commit `5302aa3` was merged by captain as `e8d3d06`.
-- **Active prompt:** captain iOS-simulator review of `5302aa3` — fix the narrow bubble / green circle / Kada-over-More-services overlap and remove Home's Simulation badge; add tests; report to captain only.
-- **Assigned to:** Backup Development Agent (OpenCode); fixes complete, handed back for captain review.
-- **Exact next step:** captain re-runs the iOS simulator check for bubble width, icon, Kada placement and the Home More-services row, then device/Maestro/VoiceOver. Chat wiring remains a later stage.
-- **Last commit:** `Phase 8 · Fix — floating Bantay layout review findings` (hash reported to captain).
-- **Blockers:** none locally. Device, Maestro, VoiceOver and hosted checks NOT VERIFIED (owner/captain). No push, no hosted writes, no money code touched, `.env` never read.
+- **Active phase:** Phase 9 · Stage 9J (per captain brief, 2026-06-01 handoff in chat) — “Savings goals and time-deposit planner screens” work on `phase-9-goals-ui` (worktree `/Users/ronalbert/Personal Projects/davao-bank-goals-ui`).
+- **Branch:** `phase-9-goals-ui` (current). `node_modules` present; `apps/mobile/.env` symlinked to main checkout (not read). No push, no hosted DB writes.
+- **Scope source (captain):** `git show phase-9-services-spec:docs/specs/phase-9-more-services-spec.md` (savings goals + time-deposit planner). No `Phase-9*J*` prompt file in repo root.
+- **Implemented this session (uncommitted):**
+  - Enabled More-services tiles: `MoreServicesScreen.SERVICES_ENABLED` now includes `savings_goals`, `time_deposit_planner` (and existing enabled services unchanged).
+  - App routing: `App.tsx` imports/wires `SavingsGoalsScreen` and `TimeDepositPlannerScreen` (replacing `UnavailableServiceScreen` for those routes). `TimeDepositPlannerScreen.tsx` was untracked before; kept in place.
+  - New mobile screen: `apps/mobile/src/screens/SavingsGoalsScreen.tsx` (list goals via `fetchMySavingsGoals`, create/edit via `createSavingsGoal`/`updateSavingsGoal`, archive via `archive_savings_goal`, delete via `deleteSavingsGoal`, local preview via `computeSavingsProjectionLocal`, confirm sheets, no “add money” flow — none exists in `20261129200000_phase9_savings_goals.sql`/`packages/shared/src/savingsGoals.ts`). Used `useEffect` (not `useFocusEffect`) to avoid render loop in tests.
+  - RNTL test added: `apps/mobile/src/__tests__/savings_goals_screen.test.tsx` (empty + error states).
+  - Shared: `packages/shared/src/savingsGoals.ts` (untracked, present) + `packages/shared/src/index.ts` now exports `./savingsGoals`.
+- **Clarifications (captain):** Savings goals are planning only; **no add-money RPC** — do not invent. Use only applied RPCs from `supabase/migrations/20261129200000_phase9_savings_goals.sql` (`create/list/update/archive/delete/project_savings_goal`, `quote_time_deposit`) per SQL shapes. No step-up required unless SQL asserts it (none shown). Phase 7 wording rules; no “demo/simulation” wording in UI copy added.
+- **Exact next step:** Captain review of this worktree state; then commit with title `Phase 9 · Stage 9J — Savings goals and time-deposit planner screens` (when ready), stage only named files (do not stage reviewer/UAT/Phase prompts). Optional: add more RNTL coverage for SavingsGoals create/edit flows if desired (current tests cover empty/error).
+- **Last commit (repo):** `6b6aab5 Phase 9 · Merge — phase-8-kada-float` (no 9J commit yet in this worktree).
+- **Blockers / NOT VERIFIED:** No hosted DB/migrations applied by me; device/Maestro/VoiceOver not run. `npm run format:check`, `npm run lint`, `npm run typecheck`, `npx jest` (full suite), `npm run check:copy` were run in this session with results below (all passed). Time-deposit planner screen logic not unit-tested here beyond existing repo behavior.
+- **Checks run (2026-06-01, this session):**
+  - `npm run format:check` — passed (after prettier write on `savings_goals_screen.test.tsx`).
+  - `npm run lint` — passed with warnings only (repo-wide existing warnings; no errors introduced).
+  - `npm run typecheck` — passed (admin/mobile/shared).
+  - `npx jest --maxWorkers=2` — passed: 74 test suites, 623 tests passed.
+  - `npm run check:copy` — passed (`PASS Copy audit clean across 187 files (17 justified allowlist match(es)).`).
 
 ## Stage 7B.0 — remaining work plan (captain, 2026-11-10)
 

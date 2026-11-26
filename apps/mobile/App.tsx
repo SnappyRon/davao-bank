@@ -80,6 +80,8 @@ import { NewServiceRequestScreen } from './src/screens/NewServiceRequestScreen';
 import { BranchAppointmentsScreen } from './src/screens/BranchAppointmentsScreen';
 import { BookAppointmentScreen } from './src/screens/BookAppointmentScreen';
 import { InstallmentCalculatorScreen } from './src/screens/InstallmentCalculatorScreen';
+import { TimeDepositPlannerScreen } from './src/screens/TimeDepositPlannerScreen';
+import { SavingsGoalsScreen } from './src/screens/SavingsGoalsScreen';
 
 import { TransferScreen } from './src/screens/TransferScreen';
 import { PayBillsScreen } from './src/screens/PayBillsScreen';
@@ -594,12 +596,12 @@ export default function App() {
               />
               <RootStack.Screen
                 name="SavingsGoals"
-                component={UnavailableServiceScreen}
+                component={SavingsGoalsScreen}
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
               />
               <RootStack.Screen
                 name="TimeDepositPlanner"
-                component={UnavailableServiceScreen}
+                component={TimeDepositPlannerScreen}
                 options={{ presentation: 'card', animation: 'slide_from_right' }}
               />
               <RootStack.Screen
