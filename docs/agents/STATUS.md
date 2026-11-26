@@ -4,11 +4,19 @@
 
 ## Now
 
-- **Active phase:** Phase 9 · Stage 9K — one simulated digital debit card per customer account. In `/Users/ronalbert/Personal Projects/davao-bank-cards-db`, `git merge phase-8-integration` fast-forwarded HEAD to `f08f942` before adding the new migration. The applied `20261130200000` migration was not edited.
-- **Assigned to:** Backup Development Agent (OpenCode); implementation and all requested local checks complete, handed back for captain review.
-- **Exact next step:** captain reviews `Phase 9 · Stage 9K — debit card for every account`, then owner/captain apply the new migration, run `npm run seed`, live suites, Playwright, Maestro, device/VoiceOver and route to Backend/Security reviewers.
-- **Last commit:** `Phase 9 · Stage 9K — debit card for every account` (this commit; hash reported to captain).
-- **Blockers:** none locally. Hosted apply, seed, live suites, Playwright, Maestro, device/VoiceOver and reviewer sign-off NOT VERIFIED (captain/owner). No push, no PR, no hosted writes, no `.env` read, no new dependencies, no changes to `_transfer_core`, ledger, idempotency keys or scheduled-payment runner.
+- **Active phase:** Phase 9 · Stage 9L — card per account with secure reveal, in `/Users/ronalbert/Personal Projects/davao-bank-cards-ui` on `phase-9-cards-ui`. `git merge --ff-only phase-8-integration` fast-forwarded `f08f942..b4aa336` before editing. The live backend migration `20261130300000_phase9_cards_per_account.sql` was kept byte-identical; no new migration was added for this UI-only stage.
+- **Assigned to:** Backup Development Agent (OpenCode); implementation and all requested local checks complete, handed back for captain review and `ux-reviewer`.
+- **Exact next step:** captain reviews `Phase 9 · Stage 9L — card per account with secure reveal`, routes it to `ux-reviewer`, then owner/captain run device/VoiceOver, Maestro, Playwright, hosted card-RPC checks and Security review.
+- **Last commit:** `Phase 9 · Stage 9L — card per account with secure reveal` (this worktree; hash reported to captain).
+- **Blockers:** none locally. Hosted cards already live per owner, but the live UI/RPCs were not exercised here; device, VoiceOver, Maestro, Playwright and reviewer sign-off NOT VERIFIED (captain/owner). The live `get_my_card_transactions` has no card-id argument, so activity is separated by server-built credit/debit `type` but cannot distinguish two debit cards; no backend change was made. No push, no PR, no hosted writes, no `.env` read, no new dependencies, no changes to `_transfer_core`, ledger, idempotency keys or scheduled-payment runner.
+
+### Handoff note (2026-11-26, Backup Development Agent — Stage 9L cards UI)
+
+- `phase-8-integration` was merged by fast-forward first; the prior 9L worktree changes were stashed across the merge and re-applied. The superseded `20261130210000_phase9_cards_per_account.sql` was removed because `20261130300000` is the live backend migration.
+- `CardsScreen` now renders a paged carousel with one realistic face per account plus the credit card, page dots, selected-account label, a single 4-button action row (`Show details`, `Freeze`, `Limits`, `Wallet`, each 44 pt), real card activity scoped by the server-built transaction `type`, and a no-inbox-icon empty state. The simulation banner, duplicate `Card services` rows and prototype Wallet subtitle are gone; the Wallet sheet keeps only the exact licensing sentence.
+- `DigitalCardFace` uses brand-token layered fills, the brand logo, chip, grouped mask, `VALID THRU`, cardholder/account labels and a frosted `Frozen` pill only for frozen cards. A matching `CreditCardFace` shares the carousel.
+- `CardDetailScreen` reuses password + authenticator step-up, reveals a grouped PAN/expiry/CVV for 30 s with a countdown and copy buttons, shows `Card number copied`, and hides immediately on background, blur or unmount. No secret is logged, persisted or passed in navigation params; the global screenshot-privacy overlay is untouched.
+- RNTL covers step-up gating/cancel, 30 s fake-timer auto-hide and countdown, copy toast, background/blur hide, per-account faces, frozen overlay, `hideBalance`, page dots, action row, activity scoping and friendly empty/error states.
 
 ### Phase 8 · Stage 8U — Bantay chat UX polish (handoff, 2026-11-26)
 

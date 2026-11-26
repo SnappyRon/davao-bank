@@ -247,3 +247,55 @@ Time:        57.39 s, estimated 1 m
 ```
 
 The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merged workspaces; there are no errors and none are in the new files. NOT VERIFIED: hosting apply of `20261130300000`, `npm run seed`, all live suites, Playwright, Maestro, device/VoiceOver, and Backend/Security reviewer sign-off — captain/owner tasks. `_transfer_core`, idempotency keys, the ledger and scheduled-payment runner remain untouched; no push, hosted write, `.env` read or new dependency.
+
+## Stage 9L — card per account with secure reveal (2026-11-26)
+
+Worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`, branch `phase-9-cards-ui`. `git merge --ff-only phase-8-integration` first moved `f08f942..b4aa336`; no backend migration was added or edited for this UI stage. The live `20261130300000_phase9_cards_per_account.sql` shape was preserved.
+
+- `CardsScreen` renders a horizontally paged carousel: one realistic debit face per active PHP savings/checking account plus the credit card when present, with page dots, a selected-account label and a separate credit-card slide.
+- `DigitalCardFace` uses layered brand tokens, the real `Logo`, a chip, generic two-circle network mark (no card-brand logos), grouped `•••• •••• •••• nnnn`, `VALID THRU MM/YY`, the profile cardholder name and `Savings/Checking •• nnnn`. Only frozen cards carry the frosted overlay and `Frozen` pill.
+- The single 44 pt action row is `Show details`, `Freeze`, `Limits`, `Wallet` with icon + label. The simulation banner, `Card services` rows, duplicate outlined buttons, `Davao Bank debit (simulation)` and the prototype Wallet subtitle are gone. The Wallet sheet contains only `Apple Wallet will work once Davao Bank is licensed.`
+- `CardDetailScreen` reuses `confirmMoneyAction` and `retryStepUp(..., promptTotp)`, reveals a 4-4-4-4 PAN, expiry and CVV for 30 seconds with a live countdown and copy buttons (`Card number copied`), and immediately hides on timeout, app background, focus loss or unmount. Secrets are never logged, persisted or passed through navigation. Every amount goes through `AmountText` and respects `hideBalance`. The screenshot-privacy overlay is unchanged.
+- Card activity uses `get_my_card_transactions` with readable labels/references, a receipt icon instead of the stray default inbox icon, and `No card payments yet.` when empty. The live RPC is owner-scoped and has no card-id argument, so the UI can reliably separate credit bill payments from debit merchant payments using the server-built `type`; it cannot distinguish two debit cards by id. That limitation is reported to the captain rather than faked.
+- RNTL covers per-account faces, credit slide, page dots/selected label, frozen overlay, `hideBalance`, the four-action row, no simulation/prototype copy, activity scoping and empty/error states, plus step-up gating/cancel, 30 s fake-timer auto-hide, countdown, copy toast, background hide and blur/focus hide.
+
+Real check output after Stage 9L:
+
+```text
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@1.0.0 typecheck
+> tsc --noEmit
+> @davao-bank/shared@0.1.0 typecheck
+> tsc --noEmit
+
+npm run lint
+✖ 72 problems (0 errors, 72 warnings)
+
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+
+npx jest
+Test Suites: 86 passed, 86 total
+Tests:       797 passed, 797 total
+Snapshots:   0 total
+Time:        97.099 s
+Ran all test suites in 4 projects.
+
+npm run check:copy
+PASS Copy audit clean across 197 files (18 justified allowlist match(es)).
+
+npm run test:db
+✓ 9K read: get_my_cards returns exactly one debit card per account
+✓ 9K read: each card carries the account link label, masked number and expiry
+✓ 9K reveal: step-up reveal remains the only customer route to full fake PAN/CVV
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+630 passed, 0 failed
+```
+
+The 72 lint warnings are pre-existing repository warnings; there are 0 errors and no new warnings in the Stage 9L files. The one console line from the friendly-error test (`[toUserMessage] Original error: permission denied for function get_my_cards`) is expected diagnostic output from a mocked failure.
+
+NOT VERIFIED: live hosted card RPC behaviour, `npm run seed`, all live suites, device/Maestro/VoiceOver, Playwright, `ux-reviewer`, Backend/Security reviews and owner sign-in. No push, PR, hosted write, `.env` read, dependency addition, money-engine change or reviewer-owned file edit was made.

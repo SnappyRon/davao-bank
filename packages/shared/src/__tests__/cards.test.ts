@@ -24,8 +24,12 @@ const debitRow = {
   status: 'active' as const,
   online_purchases_enabled: true,
   daily_limit_cents: 50000000,
-  remaining_card_day_spend_cents: 30000000,
+  remaining_daily_cents: 30000000,
   linked_account_id: 'account-1',
+  display_number: '•••• 0003',
+  linked_account_last4: '8921',
+  linked_account_type: 'savings',
+  linked_account_label: 'Savings •• 8921',
   pan_ciphertext: 'must-not-reach-client',
   cvv_ciphertext: 'must-not-reach-client',
 };
@@ -44,15 +48,34 @@ const creditRow = {
 describe('Phase 9 cards shared RPC client', () => {
   it('reads masked cards only, keeping encrypted secrets out of the result', async () => {
     const rpc = jest.fn().mockResolvedValue({
-      data: { debit_cards: [debitRow], credit_card: creditRow },
+      data: {
+        debit_cards: [
+          debitRow,
+          {
+            ...debitRow,
+            id: 'debit-2',
+            masked_last4: '5769',
+            display_number: '•••• 5769',
+            linked_account_last4: '5769',
+            linked_account_type: 'checking',
+            linked_account_label: 'Checking •• 5769',
+          },
+        ],
+        credit_card: creditRow,
+      },
       error: null,
     });
     const { data, error } = await fetchMyCards(makeClient(rpc));
 
     expect(rpc).toHaveBeenCalledWith('get_my_cards');
     expect(error).toBeNull();
-    expect(data?.debit_cards).toHaveLength(1);
+    expect(data?.debit_cards).toHaveLength(2);
     expect(data?.debit_cards[0].masked_last4).toBe('0003');
+    expect(data?.debit_cards[0].remaining_card_day_spend_cents).toBe(30000000);
+    expect(data?.debit_cards[0].linked_account_label).toBe('Savings •• 8921');
+    expect(data?.debit_cards[1].display_number).toBe('•••• 5769');
+    expect(data?.debit_cards[1].linked_account_type).toBe('checking');
+    expect(data?.debit_cards[1].linked_account_label).toBe('Checking •• 5769');
     expect(data?.credit_card?.amount_due_cents).toBe(250000);
     expect(JSON.stringify(data)).not.toContain('must-not-reach-client');
     expect(JSON.stringify(data)).not.toContain('pan_ciphertext');
@@ -120,6 +143,7 @@ describe('Phase 9 cards shared RPC client', () => {
           reference: 'DB-8F04-3910',
           amount_cents: 12500,
           created_at: '2026-11-26T02:00:00Z',
+          type: 'card_merchant_payment',
         },
       ],
       error: null,
@@ -128,6 +152,7 @@ describe('Phase 9 cards shared RPC client', () => {
     expect(rpc).toHaveBeenCalledWith('get_my_card_transactions', { p_limit: 20 });
     expect(data?.[0].label).toBe('Card merchant payment · Durian City Bakery (demo)');
     expect(data?.[0].reference).toBe('DB-8F04-3910');
+    expect(data?.[0].type).toBe('card_merchant_payment');
   });
 
   it('reveals transient secrets without persisting them', async () => {
@@ -191,7 +216,9 @@ describe('Phase 9 cards shared RPC client', () => {
       500000001,
       debitRow
     );
-    expect(error).toBe('Daily limit must be between ₱0.01 and ₱5,000,000.00');
+    expect(error).toBe(
+      'Daily limit must be greater than zero and within the bank maximum.'
+    );
     expect(rpc).not.toHaveBeenCalled();
   });
 
