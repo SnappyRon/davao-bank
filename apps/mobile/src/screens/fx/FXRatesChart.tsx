@@ -191,7 +191,7 @@ export function FXRatesChart({
               x={CHART_WIDTH - CHART_PADDING.right}
               y={CHART_PADDING.top - 5}
               textAnchor="end"
-              fontSize="11"
+              fontSize={12}
               fontFamily={typography.fonts.semiBold}
               fontWeight="600"
               fill={colors.textSecondary}
@@ -206,7 +206,7 @@ export function FXRatesChart({
               x={CHART_WIDTH - CHART_PADDING.right}
               y={CHART_HEIGHT - 6}
               textAnchor="end"
-              fontSize="11"
+              fontSize={12}
               fontFamily={typography.fonts.semiBold}
               fontWeight="600"
               fill={colors.textMuted}
@@ -223,7 +223,7 @@ export function FXRatesChart({
               x={CHART_PADDING.left}
               y={CHART_HEIGHT - 6}
               textAnchor="start"
-              fontSize="11"
+              fontSize={12}
               fontFamily={typography.fonts.medium}
               fontWeight="500"
               fill={colors.textMuted}
@@ -234,7 +234,7 @@ export function FXRatesChart({
               x={CHART_WIDTH - CHART_PADDING.right}
               y={CHART_HEIGHT - 6}
               textAnchor="end"
-              fontSize="11"
+              fontSize={12}
               fontFamily={typography.fonts.medium}
               fontWeight="500"
               fill={colors.textMuted}

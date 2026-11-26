@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import {
   View,
   TextInput,
@@ -43,6 +43,9 @@ export function TextField({
   const reduceMotion = useReducedMotion();
   const errorOpacity = useSharedValue(reduceMotion || !error ? 1 : 0);
   const prevErrorRef = useRef(error);
+  const generatedId = useId();
+  const labelId = `${generatedId}-label`;
+  const messageId = `${generatedId}-message`;
 
   useEffect(() => {
     if (error && !prevErrorRef.current) {
@@ -67,10 +70,12 @@ export function TextField({
     opacity: errorOpacity.value,
   }));
 
+  const describedMessage = error || helperText || undefined;
+
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? (
-        <Text variant="label" color={colors.ink} style={styles.label}>
+        <Text variant="label" color={colors.ink} style={styles.label} nativeID={labelId}>
           {label}
         </Text>
       ) : null}
@@ -87,6 +92,9 @@ export function TextField({
           style={[styles.input, style]}
           placeholderTextColor={colors.textMuted}
           accessibilityLabel={label}
+          accessibilityLabelledBy={label ? labelId : undefined}
+          accessibilityHint={describedMessage}
+          nativeID={messageId}
           aria-invalid={Boolean(error)}
           onFocus={(e) => {
             setIsFocused(true);
@@ -109,12 +117,18 @@ export function TextField({
             style={styles.errorText}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
+            nativeID={messageId}
           >
             {error}
           </Text>
         </Animated.View>
       ) : helperText ? (
-        <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
+        <Text
+          variant="caption"
+          color={colors.textMuted}
+          style={styles.helperText}
+          nativeID={messageId}
+        >
           {helperText}
         </Text>
       ) : null}

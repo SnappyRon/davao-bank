@@ -167,11 +167,21 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
           />
         ) : (
           <>
-            <Text variant="label" color={colors.textSecondary} style={styles.inputLabel}>
+            <Text
+              variant="label"
+              color={colors.textSecondary}
+              style={styles.inputLabel}
+              maxFontSizeMultiplier={1.4}
+            >
               You send
             </Text>
             <View style={styles.inputRow}>
-              <Text variant="amount" color={colors.ink} style={styles.inputPrefix}>
+              <Text
+                variant="amount"
+                color={colors.ink}
+                style={styles.inputPrefix}
+                maxFontSizeMultiplier={1.4}
+              >
                 {isPhpToFx ? '₱' : `${base} `}
               </Text>
               <TextInput
@@ -187,7 +197,12 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
                 maxFontSizeMultiplier={1.4}
               />
             </View>
-            <Text variant="caption" color={colors.textMuted} style={styles.helperText}>
+            <Text
+              variant="caption"
+              color={colors.textMuted}
+              style={styles.helperText}
+              maxFontSizeMultiplier={1.4}
+            >
               Up to 2 decimal places.
             </Text>
 
@@ -207,11 +222,21 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
               <View style={styles.swapLine} />
             </View>
 
-            <Text variant="label" color={colors.textSecondary} style={styles.inputLabel}>
+            <Text
+              variant="label"
+              color={colors.textSecondary}
+              style={styles.inputLabel}
+              maxFontSizeMultiplier={1.4}
+            >
               {outputLabel}
             </Text>
             <View style={[styles.inputRow, styles.outputRow]}>
-              <Text variant="amount" color={colors.ink} style={styles.inputPrefix}>
+              <Text
+                variant="amount"
+                color={colors.ink}
+                style={styles.inputPrefix}
+                maxFontSizeMultiplier={1.4}
+              >
                 {outputPrefix}
               </Text>
               <Text
@@ -240,8 +265,9 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
                   style={styles.quickChip}
                   accessibilityRole="button"
                   accessibilityLabel={`Use ${qa} ${isPhpToFx ? 'PHP' : base}`}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 >
-                  <Text variant="label" color={colors.ink}>
+                  <Text variant="label" color={colors.ink} maxFontSizeMultiplier={1.4}>
                     {isPhpToFx
                       ? `₱${qa.toLocaleString('en-PH')}`
                       : `${base} ${qa.toLocaleString('en-PH')}`}
@@ -250,7 +276,12 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
               ))}
             </ScrollView>
 
-            <Text variant="caption" color={colors.textMuted} style={styles.footnoteText}>
+            <Text
+              variant="caption"
+              color={colors.textMuted}
+              style={styles.footnoteText}
+              maxFontSizeMultiplier={1.4}
+            >
               Reference rate · {formatRateDate(rateDate)} · 1 {base} = ₱{rateDisplay2dp}
             </Text>
 
@@ -376,6 +407,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     minHeight: size.touch,
     justifyContent: 'center',
+    alignItems: 'center',
   },
   footnoteText: {
     marginTop: spacing.md,

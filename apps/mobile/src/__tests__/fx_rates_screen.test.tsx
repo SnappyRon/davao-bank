@@ -65,4 +65,17 @@ describe('FXRatesScreen — converter always visible', () => {
     await render(<FXRatesScreen />);
     await waitFor(() => expect(screen.getByLabelText('You send ₱')).toBeTruthy());
   });
+
+  it('exposes period chips with accessible labels and selected state', async () => {
+    await render(<FXRatesScreen />);
+    await waitFor(() => expect(screen.getByLabelText('1M')).toBeTruthy());
+    expect(
+      screen.getByRole('button', { name: '1M' }).props.accessibilityState?.selected
+    ).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '1W' }).props.accessibilityState?.selected
+    ).toBe(false);
+    expect(screen.getByRole('button', { name: '3M' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1Y' })).toBeTruthy();
+  });
 });
