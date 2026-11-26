@@ -4,6 +4,13 @@
 
 ## Now
 
+- **Active phase:** Phase 8 · Fix — Bantay timeline action buttons fit, branch `phase-8-protective-freeze-ui` in `/Users/ronalbert/Personal Projects/davao-bank-freeze-ui`. Owner screenshot showed the second action pushed off the right edge on iPhone 17 Pro; `phase-8-integration` was merged first (`e9b18ff`) before the fix.
+- **Active prompt:** owner report — make both event actions fit at 360/402/440 pt and 1.4x text, stacked by default, 12 pt gap, ≥44 pt height, inside card padding, destructive action clearly labelled, no actions on already-confirmed rows; add RNTL coverage and commit `Phase 8 · Fix — Bantay timeline action buttons fit`.
+- **Assigned to:** Backup Development Agent (OpenCode); fix complete, handed back for captain review.
+- **Exact next step:** captain reviews this fix commit, then rechecks the Bantay timeline on device/simulator at 360/402/440 pt with 1.4x text.
+- **Last commit:** `Phase 8 · Fix — Bantay timeline action buttons fit` (this commit).
+- **Blockers:** none locally. Device/VoiceOver/Maestro recheck NOT VERIFIED (captain/owner). No `.env` read, hosted writes, push or PR.
+
 - **Active phase:** Phase 9 integration into `phase-8-integration` in worktree `/Users/ronalbert/Personal Projects/davao-bank-p8-integration` (Metro live). Four `--no-ff` merges done in order: `bbc66ae` chat DB, `c5a16f4` chat UI, `1a306f5` cards DB, `f8e01fc` cards UI.
 - **Assigned to:** Backup Development Agent (OpenCode); merge conflict resolution and compile/format fallout fixed, handed back for captain review.
 - **Exact next step:** captain reviews the four merge commits plus `Phase 9 · Fix — integration merge fallout`, then runs hosted migration/apply, device/Maestro/VoiceOver, Playwright and live API checks.
@@ -352,6 +359,8 @@ Fix these before 7B:
 - **Follow-up:** add dedicated test accounts so live tests don't conflict with the presenter's real authenticator.
 
 ## Log (newest first)
+
+- **2026-11-26, Backup Development Agent (OpenCode, Phase 8 fix):** merged `phase-8-integration` into `phase-8-protective-freeze-ui` (`e9b18ff`) before editing. Fixed the Bantay timeline action overflow in `BantaySecurityScreen.tsx`: actions are now a full-width stacked column with a 12 pt gap, `minHeight: 44`, no icon indent that can shrink the buttons, and the destructive action reads `Not me — lock account`. Open rows alone render the pair; confirmed/reported rows keep only their badge. Added an RNTL test proving both open-row buttons render and are pressable (lock → cancel → confirm), repeated `Two-step verification updated` rows yield one action group, and a confirmed row has none; updated the existing “Not me” assertion. Real root checks after the merge and fix: `npm run typecheck` exit 0; `npm run lint` `✖ 71 problems (0 errors, 71 warnings)`; `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 84 passed, 84 total` / `Tests: 736 passed, 736 total`; `npm run check:copy` `PASS Copy audit clean across 193 files (18 justified allowlist match(es)).` Device/simulator recheck at 360/402/440 pt and 1.4x text NOT VERIFIED (captain/owner). No `.env` read, hosted writes, push, PR, migration or money-engine change.
 
 - **2026-11-26, Backup Development Agent (OpenCode):** after the four integration merges, `npm run test:db` exposed seven 9H card failures (`Account locked`) because earlier reviewer suites left U.A locked with fresh protective-lock signals. Cleared only U.A's protective-lock rows, security events and lock fields at the start of `pglite-phase9-cards.mjs`; no guard, migration or money rule changed. Rerun: `600 passed, 0 failed`.
 - **2026-11-26, Backup Development Agent (OpenCode):** merged `phase-8-bantay-chat-db` → `phase-8-bantay-chat-ui` → `phase-9-cards-db` → `phase-9-cards-ui` into live `phase-8-integration` worktree with `--no-ff`. Kept both sides in `PHASE8_REPORT.md`, `docs/agents/STATUS.md` and `scripts/review/pglite-behavior.mjs`; preserved `FloatingKada` protective-freeze and chat props, App routes, More-services Cards tile and shared exports. Migrations verified byte-identical to source branches. Fixed the one post-merge typecheck gap in `floating_kada.test.tsx` and formatted the merged Markdown. No push, no hosted writes, no `.env` read.
