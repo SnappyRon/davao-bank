@@ -4,12 +4,22 @@
 
 ## Now
 
-- **Active phase:** Phase 8 · Stage 8U — Bantay chat UX polish in worktree `/Users/ronalbert/Personal Projects/davao-bank-chat-ui`, branch `phase-8-bantay-chat-ui`. `git merge phase-8-integration` fast-forwarded HEAD to `829254a` before editing. No push, no PR, no hosted writes, no `.env` read, no new dependencies.
-- **Active prompt:** implement `git show phase-8-chat-polish:docs/design/phase-8-bantay-chat-polish.md` exactly; commit `Phase 8 · Stage 8U — Bantay chat polish`; run typecheck, lint, format:check, `npx jest` and check:copy; hand off for `ux-reviewer`.
+- **Active phase:** Phase 8 · Fix — compact Bantay security timeline on branch `phase-8-protective-freeze-ui`. `git merge phase-8-integration --no-edit` completed first at `f08f942` (`Phase 8 · Merge — phase-8-bantay-chat-ui (chat polish)`). No push, no PR, no hosted writes, no `.env` read, no new dependencies, no migration or money-engine change.
+- **Active prompt:** owner-captain brief — compact grouped Bantay timeline, `Needs your attention` / `Earlier` sections, latest 5 rows in the security center, and a new `SecurityActivityScreen` with 20/page client-side paging, pull-to-refresh and filter chips. Commit title `Phase 8 · Fix — compact Bantay security timeline`; run typecheck, lint, format:check, `npx jest` and check:copy.
 - **Assigned to:** Backup Development Agent (OpenCode); implementation and all requested local checks complete, handed back for captain review.
-- **Exact next step:** captain reviews this commit and routes it to `ux-reviewer` (plus AI/Security as needed); owner/captain verify device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro, Playwright and live SSE/cards against the hosted function.
-- **Last commit:** `Phase 8 · Stage 8U — Bantay chat polish` (this commit).
-- **Blockers:** none locally. Spec rollout guard applied because the merged Edge Function still has no 8R cards or `detail`: the welcome chip `What's my daily limit?` is replaced by `Is my account locked?` and the data chip is hidden from the composer rail. Device, VoiceOver, Dynamic Type, Maestro, Playwright, live cards and hosted behaviour NOT VERIFIED (captain/owner). No hosted writes, no push, no money/backend contract change.
+- **Exact next step:** captain reviews this commit, then owner/captain verify the compact rows, grouping, expand behaviour, 1.4× text at 360/402/440 pt, VoiceOver expand state and real paging against hosted data. Route to `ux-reviewer` if a review pass is required.
+- **Last commit:** `Phase 8 · Fix — compact Bantay security timeline` (this commit).
+- **Blockers:** none locally. The deployed RPC accepts only `p_limit` capped at 200, so paging is client-side in `fetchSecurityTimeline`; rows beyond 200 are NOT VERIFIED / unreachable without a migration, which is out of scope. Device, VoiceOver, Dynamic Type, Maestro, Playwright and hosted paging NOT VERIFIED (captain/owner). No hosted writes, no push, no PR.
+
+### Phase 8 · Fix — compact Bantay security timeline (handoff, 2026-11-26)
+
+- **Work done:** the security center now uses one shared compact `SecurityTimelineRow`: one leading icon, truncated `bodyStrong` title and one-line summary, right-hand time, and a `Needs action` pill only for open events. Tapping expands one inline row with the full explanation, `Explained by Bantay AI` when applicable, and the existing confirm/lock actions; only one row stays expanded.
+- Events are sorted newest-first and consecutive same-kind events on the same local day become one anchored group (`Two-step verification updated ×8`). The center shows `Needs your attention` first, then a collapsed `Earlier` section, a five-group preview and `See all activity`. The old per-row Kada avatar and repeated disclaimer were removed.
+- New `SecurityActivity` route renders a `FlatList` with 20 rows per page via `onEndReached`, pull-to-refresh, `All / Needs attention / Sign-ins / Payments / Account` chips, one disclaimer at the top, skeleton loading and empty state. `fetchSecurityTimeline` now accepts `{ limit, offset }` while keeping numeric callers; it asks the existing RPC for `offset + limit` rows and slices locally because no `p_offset` or migration is allowed.
+- A grouped row exposes actions for its newest open event; after action the group shrinks by one and the next open event becomes actionable. No database, ledger, idempotency or money-engine code changed.
+- **Files:** `apps/mobile/src/components/SecurityTimelineRow.tsx`, `apps/mobile/src/utils/securityTimeline.ts`, `apps/mobile/src/screens/SecurityActivityScreen.tsx`, `apps/mobile/src/screens/BantaySecurityScreen.tsx`, `apps/mobile/src/hooks/usePhase8Contracts.ts`, `apps/mobile/src/components/index.ts`, `apps/mobile/App.tsx`, `apps/mobile/src/__tests__/bantay_security_screen.test.tsx`, `apps/mobile/src/__tests__/security_activity_screen.test.tsx`, `docs/agents/STATUS.md`, `PHASE8_REPORT.md`.
+- **Real checks:** `npm run typecheck` exit 0; `npm run lint` `✖ 70 problems (0 errors, 70 warnings)` (all pre-existing, none in changed files); `npm run format:check` "All matched files use Prettier code style!"; `npx jest` `Test Suites: 86 passed, 86 total` / `Tests: 789 passed, 789 total`; `npm run check:copy` `PASS Copy audit clean across 197 files (18 justified allowlist match(es)).`
+- **Assigned to / next:** captain review; then UX/device verification and hosted paging check as above. No UAT checklist rows touched.
 
 ### Phase 8 · Stage 8U — Bantay chat UX polish (handoff, 2026-11-26)
 

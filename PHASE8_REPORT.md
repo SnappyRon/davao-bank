@@ -432,3 +432,30 @@ npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allow
 - NOT VERIFIED — server-side fixed classifier, caller-only read-only lookups, rounded model facts, untrusted `account_facts` boundary, notes/nickname masking and model-supplied `cards` rejection: unchanged backend work.
 - NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright rendering, including the welcome card, composer, card focus stops and announcement timing.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit to `ux-reviewer`.
+
+## Phase 8 · Fix — compact Bantay security timeline
+
+Commit: `Phase 8 · Fix — compact Bantay security timeline` (this commit), on top of merge `f08f942` (`Phase 8 · Merge — phase-8-bantay-chat-ui (chat polish)`).
+
+`git merge phase-8-integration --no-edit` was completed before editing. The security center now uses one compact, reusable row: one leading icon (no per-row Kada avatar), a `bodyStrong` title and one-line summary truncated at 1.4× text, time on the right, and a `Needs action` pill only when the event needs attention. Tapping a row expands exactly one inline detail with the full explanation, `Explained by Bantay AI` when applicable, and the existing `This was me` / `Not me — lock account` actions. The repeated disclaimer was removed from the center.
+
+Events are grouped newest-first when consecutive events have the same kind and local calendar day; the title gains `×N` and the accessibility label includes the group count. `Needs your attention` appears first, then `Earlier` collapsed by default. The center shows at most five groups plus `See all activity`.
+
+New `SecurityActivity` screen uses a `FlatList`, 20 rows per page through `onEndReached`, pull-to-refresh, `All / Needs attention / Sign-ins / Payments / Account` chips, one top-level disclaimer, skeleton loading and an empty state. `fetchSecurityTimeline` accepts `{ limit, offset }` while numeric callers still work; because the deployed RPC only accepts `p_limit` (capped at 200) and no migration is allowed, paging asks for `offset + limit` and slices locally. Group actions target the newest open event; resolving it shrinks the group and exposes the next one. No database, ledger, idempotency or money-engine code changed.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 70 problems (0 errors, 70 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest           -> Test Suites: 86 passed, 86 total
+                      Tests:       789 passed, 789 total
+                      Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 197 files (18 justified allowlist match(es)).
+```
+
+### NOT VERIFIED — compact Bantay security timeline
+
+- NOT VERIFIED — device, VoiceOver expanded state, Dynamic Type at 360/402/440 pt and Maestro rendering: no simulator or device run was made.
+- NOT VERIFIED — hosted paging with more than 200 timeline events: the RPC caps `p_limit` at 200 and has no `p_offset`; reaching older rows would need a migration, which is out of scope.
+- NOT VERIFIED — Playwright, live confirm/lock RPCs and real Bantay AI explanations: tests mock the app data layer only; no hosted call or write was made.
+- NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route to `ux-reviewer` if required.
