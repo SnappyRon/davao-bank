@@ -53,30 +53,30 @@ function paymentPhrases(facts: TemplateFacts): { amount: string; payee: string }
 export const BANTAY_TEMPLATES: Record<TemplateKind, (facts: TemplateFacts) => string> = {
   risky_payment_challenged: (facts) => {
     const { amount, payee } = paymentPhrases(facts);
-    return `A payment${amount} to ${payee} needed extra confirmation. No money was sent until you confirmed it.`;
+    return `A payment${amount} to ${payee} needed one more check. No money moved until you confirmed it.`;
   },
   risky_payment_confirmed: (facts) => {
     const { amount, payee } = paymentPhrases(facts);
-    return `You confirmed a payment${amount} to ${payee} after an extra check. No further action is needed.`;
+    return `You confirmed a payment${amount} to ${payee} after one more check. Nothing else is needed.`;
   },
-  risky_payment_warning: () => 'A payment looked unusual and Bantay showed a warning.',
+  risky_payment_warning: () =>
+    'A payment looked different, so Bantay asked you to check it. If this wasn’t you, lock your account.',
   new_device: () =>
-    'A new device signed in to your account. If this wasn’t you, lock your account in Bantay.',
+    'A new device signed in. If this wasn’t you, lock your account in Bantay.',
   signin_failures: () =>
     'Several sign-in attempts failed. If these weren’t yours, change your password in Profile.',
   code_failures: () =>
-    'Several verification codes were entered incorrectly. If this wasn’t you, review your security settings.',
+    'Several verification codes were wrong. If this wasn’t you, lock your account in Bantay.',
   mfa_changed: () =>
-    'Your two-step verification settings changed. If this wasn’t you, lock your account in Bantay.',
-  password_changed: () =>
-    'Your password changed. If this wasn’t you, lock your account in Bantay.',
+    'Your two-step verification changed. If this wasn’t you, lock your account.',
+  password_changed: () => 'Your password changed. If this wasn’t you, lock your account.',
   limit_changed: () =>
-    'Your daily transfer limit changed. If this wasn’t you, review your limits in Bantay.',
+    'Your daily limit changed. If this wasn’t you, lock your account in Bantay.',
   account_locked: () =>
-    'Your account is locked for outgoing money. You can still sign in and unlock it in Bantay.',
-  account_unlocked: () => 'Your account is unlocked. Outgoing money is available again.',
+    'Your account is locked for sending money. You can still sign in and unlock it in Bantay.',
+  account_unlocked: () => 'Your account is unlocked. You can send money again.',
   unknown_event: () =>
-    'Bantay recorded a security event on your account. Review it in Bantay.',
+    'Bantay saved an update about your account. If this wasn’t you, lock your account.',
 };
 
 /** One sentence-case template per frozen 8D event kind. */

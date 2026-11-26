@@ -466,6 +466,28 @@ npm run check:copy -> PASS Copy audit clean across 194 files (18 justified allow
 
 The first parallel `npx jest` run hit 5 s timeouts in the unrelated `fx_rates_screen.test.tsx` and `profile_confirmation.test.tsx` suites under worker contention (`2 failed, 83 passed, 85 total`). Both suites pass in isolation (`Test Suites: 2 passed, 2 total` / `Tests: 3 passed, 3 total`) and the serial full run above is clean.
 
+## Phase 8 · Fix — Show more placement
+
+Commit: `Phase 8 · Fix — Show more placement` (this commit).
+
+After `git merge phase-8-integration --no-edit` fast-forwarded `7b2725a` → `3794ff0`, the owner's screenshot showed `Show more` rendered outside and below the assistant bubble, under the action button, and appearing for answers with no detail. Fixed as follows:
+
+- `Show more` is gated strictly on a normalized non-empty `message.detail`. Multi-sentence replies with no `detail`, and whitespace-only `detail`, render no control and no detail block.
+- The toggle and the revealed detail block now live **inside** the bubble, in the order: answer text (lead + remaining sentences) → `Show more`/`Show less` → expanded detail → source tag/cards → action buttons at the bubble bottom. The old outside-bubble siblings were removed.
+- The toggle keeps `accessibilityState={{ expanded }}`, swaps its accessible label between `Show more` and `Show less`, and the bubble's combined accessibility label reports `Show more, collapsed` / `Show less, expanded`.
+- Remaining sentences of a long reply are rendered as visible body text so no answer content is lost when `detail` is absent.
+- RNTL tests assert the toggle and detail parent is `bantay-chat-answer`, the child order inside the bubble, the collapsed → expanded → collapsed transition with a11y state, and the two no-control cases.
+
+```text
+npm run typecheck  -> exit 0
+npm run lint       -> ✖ 71 problems (0 errors, 71 warnings)  [all pre-existing; none in changed files]
+npm run format:check -> All matched files use Prettier code style!
+npx jest --runInBand -> Test Suites: 87 passed, 87 total
+                        Tests:       798 passed, 798 total
+                        Snapshots:   0 total
+npm run check:copy -> PASS Copy audit clean across 199 files (18 justified allowlist match(es)).
+```
+
 ## NOT VERIFIED — chat follow-ups
 
 - NOT VERIFIED — live `bantay-chat` streaming, SSE step timing, server-built account cards and the optional `detail` field: no hosted call or write was made; tests mock the app client/transport. The rollout guard is active until backend 8R ships.

@@ -248,6 +248,31 @@ Time:        57.39 s, estimated 1 m
 
 The 71 lint warnings are pre-existing `no-explicit-any` warnings across the merged workspaces; there are no errors and none are in the new files. NOT VERIFIED: hosting apply of `20261130300000`, `npm run seed`, all live suites, Playwright, Maestro, device/VoiceOver, and Backend/Security reviewer sign-off — captain/owner tasks. `_transfer_core`, idempotency keys, the ledger and scheduled-payment runner remain untouched; no push, hosted write, `.env` read or new dependency.
 
+## Card labels without simulation wording (2026-11-26)
+
+`git merge phase-8-integration` fast-forwarded `phase-9-cards-db` to `3794ff0`. The new migration is `supabase/migrations/20261130500000_phase9_cards_labels.sql`; `20261130200000` was not edited.
+
+- **Byte-identical function re-creation:** only `public.get_my_card_statement(uuid)`, `public.get_my_card_transactions(integer)` and `public.admin_get_card_activity(uuid, integer)` are re-created. Each function body was extracted from `20261130200000` and compared after replacing only `'Card payment · Davao Bank Card (simulation)'` with `'Card payment · Davao Bank Card'`; all three comparisons reported `IDENTICAL`.
+- **Biller display name:** an already-seeded `Davao Bank Card (simulation)` biller is renamed to `Davao Bank Card`. The update is guarded against a conflicting `Davao Bank Card` row and changes neither the biller id, settlement account, reference pattern nor active flag. The historical `phase9_seed_cards` hook is deliberately untouched, so QA must confirm hosted apply/seed order does not recreate the old demo biller.
+- **PGlite coverage:** `scripts/review/pglite-phase9-cards-labels.mjs` re-executes the new migration against the seeded biller so the rename statement itself runs, then verifies the renamed biller, clean `pg_proc.prosrc` for all three functions, and clean labels from customer statement, customer activity and admin activity reads.
+
+Real check output:
+
+```text
+npm run test:db
+✓ 9L biller: seeded card biller display name loses the simulation suffix — [{"name":"Davao Bank Card"}]
+✓ 9L source: all three card read functions contain only the clean label — [{"name":"admin_get_card_activity","clean":true,"stale":false},{"name":"get_my_card_statement","clean":true,"stale":false},{"name":"get_my_card_transactions","clean":true,"stale":false}]
+✓ 9L statement: payment labels have no simulation wording — ["Card payment · Davao Bank Card"]
+✓ 9L activity: customer card-payment labels have no simulation wording — ["Card payment · Davao Bank Card"]
+✓ 9L admin: staff card-payment labels have no simulation wording — ["Card payment · Davao Bank Card"]
+✓ Reconciliation: every transfer/reversal/bill nets to zero — {"net":"2037877576","unbalanced":0,"mismatched":0}
+✓ Reconciliation: account_balances == ledger sum for every account — {"net":"2037877576","unbalanced":0,"mismatched":0}
+635 passed, 0 failed
+
+npm run typecheck
+> admin@0.1.0 typecheck
+> tsc --noEmit
+> mobile@0.1.0 typecheck
 ## Stage 9L — card per account with secure reveal (2026-11-26)
 
 Worktree `/Users/ronalbert/Personal Projects/davao-bank-cards-ui`, branch `phase-9-cards-ui`. `git merge --ff-only phase-8-integration` first moved `f08f942..b4aa336`; no backend migration was added or edited for this UI stage. The live `20261130300000_phase9_cards_per_account.sql` shape was preserved.
@@ -326,6 +351,14 @@ npm run format:check
 Checking formatting...
 All matched files use Prettier code style!
 
+npx jest (final clean run)
+Test Suites: 87 passed, 87 total
+Tests:       797 passed, 797 total
+Snapshots:   0 total
+Time:        79.095 s, estimated 1 m 18 s
+```
+
+One earlier `npx jest` rerun failed 3 pre-existing RNTL timeout suites, and a concurrent run passed 87/797 with a worker-shutdown warning; the final standalone rerun passed all 87 suites / 797 tests. The 71 lint warnings are pre-existing and none are in the new files. NOT VERIFIED: hosted apply, seed, live suites, Playwright, Maestro, device/VoiceOver and Security/Backend QA sign-off — captain/owner tasks. Out of scope: mobile UI strings containing `simulation` and the seed hook's historical biller lookup were not changed. No push, hosted write, `.env` read, new dependency or money-engine change.
 npx jest --runInBand
 Test Suites: 87 passed, 87 total
 Tests:       811 passed, 811 total
