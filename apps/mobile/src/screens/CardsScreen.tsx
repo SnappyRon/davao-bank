@@ -12,6 +12,7 @@ import {
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  ChevronDown,
   CreditCard as CreditCardIcon,
   Eye,
   Receipt,
@@ -40,9 +41,11 @@ import {
 import type { RootStackParamList } from '../../App';
 import { useSettings } from '../context/SettingsContext';
 import { useTotpPrompt } from '../context/PasswordPromptContext';
+import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
 import { supabase } from '../lib/supabase';
 import { retryStepUp } from '../utils/stepUpRetry';
 import {
+  AccountPickerSheet,
   AmountText,
   Button,
   Card,
@@ -68,6 +71,7 @@ export const CARD_ACTIVITY_EMPTY_COPY = 'No card payments yet.';
 
 const TEXT_MAX_SCALE = 1.4;
 const SKELETON_COUNT = 2;
+const MAX_VISIBLE_DOTS = 5;
 
 type CarouselItem =
   { kind: 'debit'; card: DigitalDebitCard } | { kind: 'credit'; card: CreditCardSummary };
@@ -145,6 +149,7 @@ export function CardsScreen() {
   const { hideBalance, confirmMoneyAction } = useSettings();
   const promptTotp = useTotpPrompt();
   const toast = useToast();
+  const { accounts } = useFeatureAccounts();
 
   const [cardholderName, setCardholderName] = useState('Davao Bank customer');
   const [cards, setCards] = useState<MyCards | null>(null);
@@ -154,6 +159,7 @@ export function CardsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [walletVisible, setWalletVisible] = useState(false);
+  const [accountPickerVisible, setAccountPickerVisible] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
 
@@ -225,11 +231,16 @@ export function CardsScreen() {
   const creditCard = cards?.credit_card ?? null;
   const statementTarget = statement && creditCard ? { statement, creditCard } : null;
   const cardsEmpty = !cards || (debitCards.length === 0 && !creditCard);
+  const cardAccountIds = new Set(debitCards.map((card) => card.linked_account_id));
+  const pickerAccounts = accounts.filter((account) =>
+    cardAccountIds.has(account.account_id)
+  );
 
   const slides: CarouselItem[] = [
     ...debitCards.map((card): CarouselItem => ({ kind: 'debit', card })),
     ...(creditCard ? [{ kind: 'credit' as const, card: creditCard }] : []),
   ];
+  const showsDots = slides.length <= MAX_VISIBLE_DOTS;
 
   useEffect(() => {
     setActiveIndex((current) => Math.min(current, Math.max(slides.length - 1, 0)));
@@ -266,6 +277,17 @@ export function CardsScreen() {
       carouselRef.current?.scrollTo({ x: index * slideWidth, animated: true });
     },
     [slideWidth]
+  );
+
+  const openAccountPicker = useCallback(() => setAccountPickerVisible(true), []);
+  const closeAccountPicker = useCallback(() => setAccountPickerVisible(false), []);
+  const selectAccount = useCallback(
+    (accountId: string) => {
+      const index = debitCards.findIndex((card) => card.linked_account_id === accountId);
+      if (index >= 0) goToPage(index);
+      setAccountPickerVisible(false);
+    },
+    [debitCards, goToPage]
   );
 
   const handleFreeze = useCallback(
@@ -361,120 +383,149 @@ export function CardsScreen() {
 
         {!loading && !error && !cardsEmpty && cards ? (
           <>
-            <View testID="card-carousel-section" style={styles.carouselSection}>
-              <ScrollView
-                ref={carouselRef}
-                testID="card-carousel"
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                scrollEventThrottle={16}
-                onScroll={onCarouselScroll}
-              >
-                {slides.map((item) => (
-                  <View
-                    key={
-                      item.kind === 'debit'
-                        ? item.card.id
-                        : `credit-${item.card.masked_last4}`
-                    }
-                    style={{ width: slideWidth }}
-                  >
-                    {item.kind === 'debit' ? (
-                      <DigitalCardFace card={item.card} cardholderName={cardholderName} />
-                    ) : (
-                      <CreditCardFace card={item.card} cardholderName={cardholderName} />
-                    )}
-                  </View>
-                ))}
-              </ScrollView>
-
-              <View style={styles.carouselMeta}>
-                <Text
-                  testID="selected-card-label"
-                  variant="bodyStrong"
-                  maxFontSizeMultiplier={TEXT_MAX_SCALE}
+            <View style={styles.cardGroup}>
+              <View testID="card-carousel-section" style={styles.carouselSection}>
+                <ScrollView
+                  ref={carouselRef}
+                  testID="card-carousel"
+                  horizontal
+                  pagingEnabled
+                  showsHorizontalScrollIndicator={false}
+                  scrollEventThrottle={16}
+                  onScroll={onCarouselScroll}
                 >
-                  {selectedLabel}
-                </Text>
-                <Text variant="caption" color={colors.textMuted} tabularNums>
-                  {`Card ${activeIndex + 1} of ${slides.length}`}
-                </Text>
-              </View>
-
-              <View testID="card-carousel-dots" style={styles.dots}>
-                {slides.map((item, index) => (
-                  <Pressable
-                    key={
-                      item.kind === 'debit'
-                        ? item.card.id
-                        : `credit-dot-${item.card.masked_last4}`
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={`Go to card ${index + 1}`}
-                    accessibilityState={{ selected: index === activeIndex }}
-                    onPress={() => goToPage(index)}
-                    style={styles.dotHitArea}
-                  >
+                  {slides.map((item) => (
                     <View
-                      style={[styles.dot, index === activeIndex && styles.dotActive]}
-                    />
-                  </Pressable>
-                ))}
-              </View>
-            </View>
+                      key={
+                        item.kind === 'debit'
+                          ? item.card.id
+                          : `credit-${item.card.masked_last4}`
+                      }
+                      style={{ width: slideWidth }}
+                    >
+                      {item.kind === 'debit' ? (
+                        <DigitalCardFace
+                          card={item.card}
+                          cardholderName={cardholderName}
+                        />
+                      ) : (
+                        <CreditCardFace
+                          card={item.card}
+                          cardholderName={cardholderName}
+                        />
+                      )}
+                    </View>
+                  ))}
+                </ScrollView>
 
-            {selectedDebit ? (
-              <View testID="card-quick-actions" style={styles.quickActions}>
-                <QuickAction
-                  label="Show details"
-                  testID="card-action-details"
-                  icon={<Eye size={20} color={colors.primary} />}
-                  onPress={() =>
-                    navigation.navigate('CardDetail', { card: selectedDebit })
-                  }
-                />
-                <QuickAction
-                  label="Freeze"
-                  testID="card-action-freeze"
-                  icon={<Snowflake size={20} color={colors.primary} />}
-                  disabled={busyCardId === selectedDebit.id}
-                  onPress={() => void handleFreeze(selectedDebit)}
-                />
-                <QuickAction
-                  label="Limits"
-                  testID="card-action-limits"
-                  icon={<SlidersHorizontal size={20} color={colors.primary} />}
-                  onPress={() =>
-                    navigation.navigate('CardDetail', { card: selectedDebit })
-                  }
-                />
-                <QuickAction
-                  label="Wallet"
-                  testID="card-action-wallet"
-                  icon={<Wallet size={20} color={colors.blueText} />}
-                  onPress={openWalletSheet}
-                />
+                <View style={styles.carouselMeta}>
+                  <View style={styles.carouselMetaText}>
+                    <Text
+                      testID="selected-card-label"
+                      variant="bodyStrong"
+                      maxFontSizeMultiplier={TEXT_MAX_SCALE}
+                    >
+                      {selectedLabel}
+                    </Text>
+                    <Text variant="caption" color={colors.textMuted} tabularNums>
+                      {`Card ${activeIndex + 1} of ${slides.length}`}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose account"
+                    testID="card-choose-account"
+                    feedbackType="highlight"
+                    onPress={openAccountPicker}
+                    style={styles.chooseAccountButton}
+                  >
+                    <ChevronDown size={16} color={colors.primary} />
+                    <Text
+                      variant="caption"
+                      color={colors.primary}
+                      maxFontSizeMultiplier={TEXT_MAX_SCALE}
+                    >
+                      Choose account
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {showsDots ? (
+                  <View testID="card-carousel-dots" style={styles.dots}>
+                    {slides.map((item, index) => (
+                      <Pressable
+                        key={
+                          item.kind === 'debit'
+                            ? item.card.id
+                            : `credit-dot-${item.card.masked_last4}`
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={`Go to card ${index + 1}`}
+                        accessibilityState={{ selected: index === activeIndex }}
+                        onPress={() => goToPage(index)}
+                        style={styles.dotHitArea}
+                      >
+                        <View
+                          style={[styles.dot, index === activeIndex && styles.dotActive]}
+                        />
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
-            ) : selected?.kind === 'credit' ? (
-              <View testID="credit-quick-actions" style={styles.quickActions}>
-                <QuickAction
-                  label="View statement"
-                  testID="card-action-statement"
-                  icon={<Receipt size={20} color={colors.blueText} />}
-                  onPress={() =>
-                    statementTarget &&
-                    navigation.navigate('CardStatement', statementTarget)
-                  }
-                />
-                <QuickAction
-                  label="Wallet"
-                  testID="card-action-wallet"
-                  icon={<Wallet size={20} color={colors.blueText} />}
-                  onPress={openWalletSheet}
-                />
-              </View>
-            ) : null}
+
+              {selectedDebit ? (
+                <View testID="card-quick-actions" style={styles.quickActions}>
+                  <QuickAction
+                    label="Show details"
+                    testID="card-action-details"
+                    icon={<Eye size={20} color={colors.primary} />}
+                    onPress={() =>
+                      navigation.navigate('CardDetail', { card: selectedDebit })
+                    }
+                  />
+                  <QuickAction
+                    label="Freeze"
+                    testID="card-action-freeze"
+                    icon={<Snowflake size={20} color={colors.primary} />}
+                    disabled={busyCardId === selectedDebit.id}
+                    onPress={() => void handleFreeze(selectedDebit)}
+                  />
+                  <QuickAction
+                    label="Limits"
+                    testID="card-action-limits"
+                    icon={<SlidersHorizontal size={20} color={colors.primary} />}
+                    onPress={() =>
+                      navigation.navigate('CardDetail', { card: selectedDebit })
+                    }
+                  />
+                  <QuickAction
+                    label="Wallet"
+                    testID="card-action-wallet"
+                    icon={<Wallet size={20} color={colors.blueText} />}
+                    onPress={openWalletSheet}
+                  />
+                </View>
+              ) : selected?.kind === 'credit' ? (
+                <View testID="credit-quick-actions" style={styles.quickActions}>
+                  <QuickAction
+                    label="View statement"
+                    testID="card-action-statement"
+                    icon={<Receipt size={20} color={colors.blueText} />}
+                    onPress={() =>
+                      statementTarget &&
+                      navigation.navigate('CardStatement', statementTarget)
+                    }
+                  />
+                  <QuickAction
+                    label="Wallet"
+                    testID="card-action-wallet"
+                    icon={<Wallet size={20} color={colors.blueText} />}
+                    onPress={openWalletSheet}
+                  />
+                </View>
+              ) : null}
+            </View>
 
             {selected?.kind === 'credit' && creditCard ? (
               <View testID="credit-card-summary">
@@ -534,6 +585,14 @@ export function CardsScreen() {
         ) : null}
       </View>
       <AppleWalletInfoSheet visible={walletVisible} onClose={closeWalletSheet} />
+      <AccountPickerSheet
+        visible={accountPickerVisible}
+        accounts={pickerAccounts}
+        selectedAccountId={selectedDebit?.linked_account_id ?? null}
+        hideBalance={hideBalance}
+        onSelect={selectAccount}
+        onClose={closeAccountPicker}
+      />
     </FeatureScreen>
   );
 }
@@ -566,6 +625,9 @@ const styles = StyleSheet.create({
     gap: spacing.xl,
     paddingBottom: spacing.xl,
   },
+  cardGroup: {
+    gap: spacing.sm,
+  },
   carouselSection: {
     gap: spacing.md,
   },
@@ -573,7 +635,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    gap: spacing.sm,
+  },
+  carouselMetaText: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  chooseAccountButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: size.touch,
+    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   dots: {
     flexDirection: 'row',
