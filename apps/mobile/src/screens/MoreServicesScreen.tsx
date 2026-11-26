@@ -91,6 +91,20 @@ export interface ServiceSection {
 
 export const MORE_SERVICE_SECTIONS: readonly ServiceSection[] = [
   {
+    id: 'cards',
+    title: 'Cards',
+    items: [
+      {
+        id: 'credit_card',
+        title: 'My cards',
+        subtitle: 'Debit and credit cards, freeze, limits and Apple Wallet.',
+        iconBg: colors.tintBlue,
+        renderIcon: () => <CreditCard size={LIST_ICON_SIZE} color={colors.blueText} />,
+        target: { route: 'Cards' },
+      },
+    ],
+  },
+  {
     id: 'money-tools',
     title: 'Money tools',
     items: [
@@ -145,17 +159,9 @@ export const MORE_SERVICE_SECTIONS: readonly ServiceSection[] = [
     ],
   },
   {
-    id: 'cards-credit',
-    title: 'Cards & credit',
+    id: 'calculators',
+    title: 'Calculators',
     items: [
-      {
-        id: 'credit_card',
-        title: 'Credit card',
-        subtitle: 'Explore virtual card limits, statements and bill pay.',
-        iconBg: colors.tintBlue,
-        renderIcon: () => <CreditCard size={LIST_ICON_SIZE} color={colors.blueText} />,
-        target: { route: 'Cards' },
-      },
       {
         id: 'installment_calculator',
         title: 'Installment calculator',

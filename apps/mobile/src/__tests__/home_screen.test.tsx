@@ -1,12 +1,21 @@
 import React from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import {
   fetchAccountBalances,
   fetchTransactionHistory,
   fetchUserProfile,
   fetchHealthCheck,
+  fetchMyCards,
   spacing,
   type AccountBalance,
+  type DigitalDebitCard,
 } from '@davao-bank/shared';
 import { KADA_SIZE } from '../components/FloatingKada';
 
@@ -103,6 +112,7 @@ jest.mock('@davao-bank/shared', () => {
     fetchAccountBalances: jest.fn(),
     fetchTransactionHistory: jest.fn(),
     fetchHealthCheck: jest.fn(),
+    fetchMyCards: jest.fn(),
   };
 });
 
@@ -133,6 +143,18 @@ const checking = account({
   type: 'checking',
   balance: 50000,
 });
+
+const homeDebitCard: DigitalDebitCard = {
+  id: 'debit-1',
+  masked_last4: '0003',
+  expiry_month: 11,
+  expiry_year: 2029,
+  status: 'active',
+  online_purchases_enabled: true,
+  daily_limit_cents: 50000000,
+  remaining_card_day_spend_cents: 30000000,
+  linked_account_id: 'acc-1',
+};
 
 /** "YYYY-MM-DD" for `daysAgo` days before today (local time). */
 function isoDaysAgo(daysAgo: number): string {
@@ -178,6 +200,10 @@ describe('HomeScreen (7B.1)', () => {
     jest.mocked(fetchTransactionHistory).mockResolvedValue({ data: [], error: null });
     jest.mocked(fetchHealthCheck).mockResolvedValue({ data: null, error: null } as never);
     jest.mocked(fetchAccountBalances).mockResolvedValue({ data: [savings], error: null });
+    jest.mocked(fetchMyCards).mockResolvedValue({
+      data: { debit_cards: [homeDebitCard], credit_card: null, statements: [] },
+      error: null,
+    });
   });
 
   it('shows "Balance unavailable" with Try again, and no ₱0.00, when the balance load fails', async () => {
@@ -547,5 +573,38 @@ describe('HomeScreen (7B.1)', () => {
     expect(row.props.style).toEqual(
       expect.objectContaining({ paddingRight: KADA_SIZE + spacing.base })
     );
+  });
+
+  it('shows a compact My cards row with the debit last 4 and opens Cards', async () => {
+    await render(<HomeScreen />);
+    await screen.findByText('₱12,345.67');
+
+    const row = screen.getByTestId('home-my-cards-row');
+    expect(row.props.style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(within(row).getByText('My cards')).toBeTruthy();
+    expect(within(row).getByText('Debit •• 0003')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'My cards, debit ending 0003' })
+    ).toBeTruthy();
+
+    await fireEvent.press(row);
+    expect(mockNavigate).toHaveBeenCalledWith('Cards');
+  });
+
+  it('keeps the My cards row when the card backend is unavailable', async () => {
+    jest.mocked(fetchMyCards).mockResolvedValueOnce({
+      data: null,
+      error: 'permission denied for function get_my_cards',
+    });
+
+    await render(<HomeScreen />);
+    await screen.findByText('₱12,345.67');
+
+    const row = screen.getByTestId('home-my-cards-row');
+    expect(within(row).getByText('Cards, controls and statements')).toBeTruthy();
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+
+    await fireEvent.press(row);
+    expect(mockNavigate).toHaveBeenCalledWith('Cards');
   });
 });
