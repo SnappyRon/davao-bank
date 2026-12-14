@@ -1,0 +1,5 @@
+# Reviewed false positives (gitleaks generic-api-key rule).
+# Spec text describing what the chat must not ask for ("Ask for a password, OTP...").
+532e38555b5af98ec56b062a4748fc3b5ef924f7:docs/specs/phase-8-bantay-chat-spec.md:generic-api-key:51
+# Test-only idempotency key label in a local PGlite review script.
+6a937631221e799de2402c4b89d1bf9c452ef573:scripts/review/pglite-phase8-5-ops.mjs:generic-api-key:92

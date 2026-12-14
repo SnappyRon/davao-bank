@@ -46,3 +46,7 @@ playwright-report/
 
 # Agent git worktrees (Claude Code)
 .claude/worktrees/
+
+# Test coverage and local output
+coverage/
+output/

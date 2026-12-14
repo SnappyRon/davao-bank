@@ -26,6 +26,7 @@ Davao Bank is an academic capstone project. It runs on play money (₱) and does
 - [Security](#security)
 - [Limitations](#limitations)
 - [Documentation](#documentation)
+- [Author and licence](#author-and-licence)
 
 ---
 
@@ -150,7 +151,7 @@ flowchart LR
 
 ### Prerequisites
 
-- Node.js 20 or later (the repository pins 24.12.0 in `.nvmrc`)
+- Node.js 24 (the version pinned in `.nvmrc`; run `nvm use` if you use nvm). CI uses the same version.
 - npm 10 or later
 - A Supabase project (hosted, or local with the Supabase CLI)
 - For the mobile app: the Expo Go app on a phone, or Xcode with an iOS Simulator
@@ -174,14 +175,16 @@ cp .env.example apps/mobile/.env        # mobile app (EXPO_PUBLIC_* values)
 cp .env.example apps/admin/.env.local   # staff console (NEXT_PUBLIC_* values)
 ```
 
-| Variable                                                         | Used by                                                        |
-| ---------------------------------------------------------------- | -------------------------------------------------------------- |
-| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`      | Mobile app                                                     |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`      | Staff console                                                  |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Seed script and live test suites (server-side only)            |
-| `SEED_PASSWORD`                                                  | Password given to the demo accounts created by the seed script |
+| Variable                                                             | Used by                                                            |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`          | Mobile app                                                         |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`          | Staff console                                                      |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`     | Seed script, live test suites and drill console (server-side only) |
+| `SEED_PASSWORD`, `E2E_PASSWORD`                                      | Password for demo and test accounts created by the seed script     |
+| `TEST_CUSTOMER_A_EMAIL`, `TEST_CUSTOMER_B_EMAIL`, `TEST_ADMIN_EMAIL` | Optional overrides for the dedicated test accounts                 |
+| `ADMIN_URL`, `ADMIN_STORAGE_STATE`                                   | Optional, Playwright staff console tests                           |
 
-The Gemini API key is stored as a Supabase Edge Function secret (`GEMINI_API_KEY`), not in any `.env` file.
+Edge Function secrets (`GEMINI_API_KEY`, `FX_SYNC_SECRET`) are set on the Supabase project with `npx supabase secrets set`, not in any `.env` file. `.env.example` documents every variable.
 
 ### 3. Set up the database
 
@@ -303,3 +306,11 @@ The full list is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 | [Limitations](docs/LIMITATIONS.md)                 | Prototype boundaries                    |
 | [System documentation](docs/system-documentation/) | Capstone documentation and defense pack |
 | [Specs](docs/specs/)                               | Feature specifications                  |
+
+---
+
+## Author and licence
+
+Built by **Ron Albert Ancheta** ([@SnappyRon](https://github.com/SnappyRon)) as an academic capstone project.
+
+Released under the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions.
