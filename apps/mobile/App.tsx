@@ -71,7 +71,10 @@ import { ScheduledPaymentsScreen } from './src/screens/ScheduledPaymentsScreen';
 import { SavedRecipientsScreen } from './src/screens/SavedRecipientsScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BantaySecurityScreen } from './src/screens/BantaySecurityScreen';
+import { SecurityActivityScreen } from './src/screens/SecurityActivityScreen';
 import { BantayChatScreen } from './src/screens/BantayChatScreen';
+import { BantayProtectScreen } from './src/screens/BantayProtectScreen';
+import { BankIncidentProvider } from './src/context/BankIncidentContext';
 import { MonthlySummaryScreen } from './src/screens/MonthlySummaryScreen';
 import { MyAccountsScreen } from './src/screens/MyAccountsScreen';
 import { AccountDetailScreen } from './src/screens/AccountDetailScreen';
@@ -84,6 +87,8 @@ import { NewServiceRequestScreen } from './src/screens/NewServiceRequestScreen';
 import { BranchAppointmentsScreen } from './src/screens/BranchAppointmentsScreen';
 import { BookAppointmentScreen } from './src/screens/BookAppointmentScreen';
 import { InstallmentCalculatorScreen } from './src/screens/InstallmentCalculatorScreen';
+import { TimeDepositPlannerScreen } from './src/screens/TimeDepositPlannerScreen';
+import { SavingsGoalsScreen } from './src/screens/SavingsGoalsScreen';
 import { CardsScreen } from './src/screens/CardsScreen';
 import { CardDetailScreen } from './src/screens/CardDetailScreen';
 import { CardStatementScreen } from './src/screens/CardStatementScreen';
@@ -109,7 +114,9 @@ export type RootStackParamList = {
   AddMoney: undefined;
   TwoStepSetup: undefined;
   BantaySecurity: undefined;
+  SecurityActivity: undefined;
   BantayChat: undefined;
+  BantayProtect: undefined;
   MonthlySummary: undefined;
   Receipt: { transactionId: string; accountId: string };
   PaymentRequests: { initialTab?: 'incoming' | 'outgoing' } | undefined;
@@ -145,7 +152,7 @@ export type RootStackParamList = {
       }
     | undefined;
   Cards: undefined;
-  CardDetail: { card: DigitalDebitCard };
+  CardDetail: { card: DigitalDebitCard; focus?: 'details' | 'limits' };
   CardStatement: { statement: CardStatement; creditCard: CreditCardSummary };
 };
 
@@ -390,254 +397,272 @@ export default function App() {
         <SettingsProvider>
           <NavigationContainer ref={navigationRef}>
             <StatusBar style="dark" />
-            <RootStack.Navigator
-              screenOptions={{
-                headerShown: false,
-                presentation: 'card',
-                animation: reduceMotion ? 'fade' : 'slide_from_right',
-              }}
-            >
-              <RootStack.Screen name="Tabs">
-                {() => (
-                  <Tab.Navigator
-                    tabBar={(props) => <FloatingTabBar {...props} />}
-                    screenOptions={{
-                      headerShown: false,
-                      animation: reduceMotion ? 'none' : 'fade',
-                    }}
-                  >
-                    <Tab.Screen
-                      name="HomeTab"
-                      options={{
-                        tabBarLabel: 'Home',
-                        tabBarIcon: ({ color, size }) => (
-                          <Home size={size} color={color} />
-                        ),
+            <BankIncidentProvider>
+              <RootStack.Navigator
+                screenOptions={{
+                  headerShown: false,
+                  presentation: 'card',
+                  animation: reduceMotion ? 'fade' : 'slide_from_right',
+                }}
+              >
+                <RootStack.Screen name="Tabs">
+                  {() => (
+                    <Tab.Navigator
+                      tabBar={(props) => <FloatingTabBar {...props} />}
+                      screenOptions={{
+                        headerShown: false,
+                        animation: reduceMotion ? 'none' : 'fade',
                       }}
                     >
-                      {({ navigation }) => (
-                        <HomeScreen
-                          onNavigateToActivity={() => navigation.navigate('ActivityTab')}
-                          onNavigateToProfile={() => navigation.navigate('ProfileTab')}
-                        />
-                      )}
-                    </Tab.Screen>
+                      <Tab.Screen
+                        name="HomeTab"
+                        options={{
+                          tabBarLabel: 'Home',
+                          tabBarIcon: ({ color, size }) => (
+                            <Home size={size} color={color} />
+                          ),
+                        }}
+                      >
+                        {({ navigation }) => (
+                          <HomeScreen
+                            onNavigateToActivity={() =>
+                              navigation.navigate('ActivityTab')
+                            }
+                            onNavigateToProfile={() => navigation.navigate('ProfileTab')}
+                          />
+                        )}
+                      </Tab.Screen>
 
-                    <Tab.Screen
-                      name="ActivityTab"
-                      component={ActivityScreen}
-                      options={{
-                        tabBarLabel: 'Activity',
-                        tabBarIcon: ({ color, size }) => (
-                          <Receipt size={size} color={color} />
-                        ),
-                      }}
-                    />
+                      <Tab.Screen
+                        name="ActivityTab"
+                        component={ActivityScreen}
+                        options={{
+                          tabBarLabel: 'Activity',
+                          tabBarIcon: ({ color, size }) => (
+                            <Receipt size={size} color={color} />
+                          ),
+                        }}
+                      />
 
-                    <Tab.Screen
-                      name="InboxTab"
-                      options={{
-                        tabBarLabel: 'Inbox',
-                        tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-                        tabBarIcon: ({ color, size }) => (
-                          <Bell size={size} color={color} />
-                        ),
-                      }}
-                    >
-                      {() => <InboxScreen onUnreadCountChange={setUnreadCount} />}
-                    </Tab.Screen>
+                      <Tab.Screen
+                        name="InboxTab"
+                        options={{
+                          tabBarLabel: 'Inbox',
+                          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
+                          tabBarIcon: ({ color, size }) => (
+                            <Bell size={size} color={color} />
+                          ),
+                        }}
+                      >
+                        {() => <InboxScreen onUnreadCountChange={setUnreadCount} />}
+                      </Tab.Screen>
 
-                    <Tab.Screen
-                      name="ProfileTab"
-                      options={{
-                        tabBarLabel: 'Profile',
-                        tabBarIcon: ({ color, size }) => (
-                          <User size={size} color={color} />
-                        ),
-                      }}
-                    >
-                      {() => (
-                        <ProfileScreen
-                          profile={profile}
-                          userEmail={session?.user?.email || null}
-                          onProfileUpdated={(updated) => setProfile(updated)}
-                          onSignOut={() => {
-                            setSession(null);
-                            setProfile(null);
-                            setAuthScreen('login');
-                          }}
-                        />
-                      )}
-                    </Tab.Screen>
-                  </Tab.Navigator>
-                )}
-              </RootStack.Screen>
+                      <Tab.Screen
+                        name="ProfileTab"
+                        options={{
+                          tabBarLabel: 'Profile',
+                          tabBarIcon: ({ color, size }) => (
+                            <User size={size} color={color} />
+                          ),
+                        }}
+                      >
+                        {() => (
+                          <ProfileScreen
+                            profile={profile}
+                            userEmail={session?.user?.email || null}
+                            onProfileUpdated={(updated) => setProfile(updated)}
+                            onSignOut={() => {
+                              setSession(null);
+                              setProfile(null);
+                              setAuthScreen('login');
+                            }}
+                          />
+                        )}
+                      </Tab.Screen>
+                    </Tab.Navigator>
+                  )}
+                </RootStack.Screen>
 
-              <RootStack.Screen
-                name="CashOut"
-                component={CashOutScreen}
-                options={{
-                  presentation: 'card',
-                  animation: 'slide_from_right',
-                }}
-              />
-              <RootStack.Screen
-                name="AddMoney"
-                component={AddMoneyScreen}
-                options={{
-                  presentation: 'card',
-                  animation: 'slide_from_right',
-                }}
-              />
-              <RootStack.Screen
-                name="TwoStepSetup"
-                component={TwoStepSetupScreen}
-                options={{
-                  presentation: 'card',
-                  animation: 'slide_from_right',
-                }}
-              />
-              <RootStack.Screen
-                name="Receipt"
-                component={ReceiptScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="PaymentRequests"
-                component={PaymentRequestsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="About"
-                component={AboutScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="PersonalDetails"
-                component={PersonalDetailsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="ExportStatement"
-                component={ExportStatementScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="FXRates"
-                component={FXRatesScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="Transfer"
-                component={TransferScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="PayBills"
-                component={PayBillsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="QRHub"
-                component={QRHubScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="ScheduledPayments"
-                component={ScheduledPaymentsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="SavedRecipients"
-                component={SavedRecipientsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="ChangePassword"
-                component={ChangePasswordScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="BantaySecurity"
-                component={BantaySecurityScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="BantayChat"
-                component={BantayChatScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="MonthlySummary"
-                component={MonthlySummaryScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="MyAccounts"
-                component={MyAccountsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="AccountDetail"
-                component={AccountDetailScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="MoreServices"
-                component={MoreServicesScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="ServiceRequests"
-                component={ServiceRequestsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="NewServiceRequest"
-                component={NewServiceRequestScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="BranchAppointments"
-                component={BranchAppointmentsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="BookAppointment"
-                component={BookAppointmentScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="SavingsGoals"
-                component={UnavailableServiceScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="TimeDepositPlanner"
-                component={UnavailableServiceScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="InstallmentCalculator"
-                component={InstallmentCalculatorScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="Cards"
-                component={CardsScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="CardDetail"
-                component={CardDetailScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-              <RootStack.Screen
-                name="CardStatement"
-                component={CardStatementScreen}
-                options={{ presentation: 'card', animation: 'slide_from_right' }}
-              />
-            </RootStack.Navigator>
+                <RootStack.Screen
+                  name="CashOut"
+                  component={CashOutScreen}
+                  options={{
+                    presentation: 'card',
+                    animation: 'slide_from_right',
+                  }}
+                />
+                <RootStack.Screen
+                  name="AddMoney"
+                  component={AddMoneyScreen}
+                  options={{
+                    presentation: 'card',
+                    animation: 'slide_from_right',
+                  }}
+                />
+                <RootStack.Screen
+                  name="TwoStepSetup"
+                  component={TwoStepSetupScreen}
+                  options={{
+                    presentation: 'card',
+                    animation: 'slide_from_right',
+                  }}
+                />
+                <RootStack.Screen
+                  name="Receipt"
+                  component={ReceiptScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="PaymentRequests"
+                  component={PaymentRequestsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="About"
+                  component={AboutScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="PersonalDetails"
+                  component={PersonalDetailsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="ExportStatement"
+                  component={ExportStatementScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="FXRates"
+                  component={FXRatesScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="Transfer"
+                  component={TransferScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="PayBills"
+                  component={PayBillsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="QRHub"
+                  component={QRHubScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="ScheduledPayments"
+                  component={ScheduledPaymentsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="SavedRecipients"
+                  component={SavedRecipientsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="ChangePassword"
+                  component={ChangePasswordScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="BantaySecurity"
+                  component={BantaySecurityScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="SecurityActivity"
+                  component={SecurityActivityScreen}
+                  options={{
+                    headerShown: false,
+                    presentation: 'card',
+                    animation: 'slide_from_right',
+                  }}
+                />
+                <RootStack.Screen
+                  name="BantayChat"
+                  component={BantayChatScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="BantayProtect"
+                  component={BantayProtectScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="MonthlySummary"
+                  component={MonthlySummaryScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="MyAccounts"
+                  component={MyAccountsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="AccountDetail"
+                  component={AccountDetailScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="MoreServices"
+                  component={MoreServicesScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="ServiceRequests"
+                  component={ServiceRequestsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="NewServiceRequest"
+                  component={NewServiceRequestScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="BranchAppointments"
+                  component={BranchAppointmentsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="BookAppointment"
+                  component={BookAppointmentScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="SavingsGoals"
+                  component={SavingsGoalsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="TimeDepositPlanner"
+                  component={TimeDepositPlannerScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="InstallmentCalculator"
+                  component={InstallmentCalculatorScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="Cards"
+                  component={CardsScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="CardDetail"
+                  component={CardDetailScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+                <RootStack.Screen
+                  name="CardStatement"
+                  component={CardStatementScreen}
+                  options={{ presentation: 'card', animation: 'slide_from_right' }}
+                />
+              </RootStack.Navigator>
+            </BankIncidentProvider>
           </NavigationContainer>
 
           <PrivacyOverlay />

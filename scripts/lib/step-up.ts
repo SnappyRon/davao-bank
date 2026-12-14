@@ -185,11 +185,11 @@ export async function assertStaleStepUpRejected(
       .map((entry: { timestamp: number }) => entry.timestamp)
   );
   if (!Number.isFinite(timestamp)) throw new Error('Missing TOTP claim in live JWT');
-  while (Date.now() < timestamp * 1000 + 301_000) {
+  while (Date.now() < timestamp * 1000 + 330_000) {
     console.log(
       'Waiting for the five-minute step-up window to expire (no money is moved).'
     );
-    await wait(Math.min(30_000, timestamp * 1000 + 301_000 - Date.now()));
+    await wait(Math.min(30_000, timestamp * 1000 + 330_000 - Date.now()));
   }
   const stale = createClient(url, anonKey, {
     accessToken: async () => session.access_token,
@@ -202,7 +202,9 @@ export async function assertStaleStepUpRejected(
     p_idempotency_key: randomUUID(),
   });
   if (error?.message !== 'STEP_UP_EXPIRED')
-    throw new Error('Stale TOTP session was not rejected');
+    throw new Error(
+      `Stale TOTP session was not rejected (got: ${error?.message ?? 'no error'})`
+    );
   const fixture = testFactorForEmail(session.user.email || '');
   if (!fixture) throw new Error('Missing temporary MFA fixture');
   await fixture.verify(client);

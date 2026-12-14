@@ -5,6 +5,7 @@ import { Menu } from 'lucide-react';
 import { Sidebar } from './ui/Sidebar';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { createAdminBrowserClient } from '../lib/supabase-browser';
+import { IncidentModeProvider } from './incident/IncidentModeProvider';
 import styles from './AdminShell.module.css';
 
 interface AdminShellProps {
@@ -75,40 +76,42 @@ export function AdminShell({ adminEmail, adminName, children }: AdminShellProps)
   }, [showWarning, handleSignOut]);
 
   return (
-    <div className={styles.shell}>
-      <Sidebar adminEmail={adminEmail} adminName={adminName} />
+    <IncidentModeProvider>
+      <div className={styles.shell}>
+        <Sidebar adminEmail={adminEmail} adminName={adminName} />
 
-      <div className={styles.mainArea}>
-        <header className={styles.mobileTopBar}>
-          <div className={styles.mobileBrand}>
-            <span>Davao Bank</span>
-            <span className={styles.consoleBadge}>STAFF CONSOLE</span>
-          </div>
-          <button
-            onClick={() => {
-              const aside = document.querySelector('aside');
-              if (aside) aside.classList.toggle('mobileOpen');
-            }}
-            className={styles.mobileMenuBtn}
-            aria-label="Toggle menu"
-          >
-            <Menu size={20} />
-          </button>
-        </header>
+        <div className={styles.mainArea}>
+          <header className={styles.mobileTopBar}>
+            <div className={styles.mobileBrand}>
+              <span>Davao Bank</span>
+              <span className={styles.consoleBadge}>STAFF CONSOLE</span>
+            </div>
+            <button
+              onClick={() => {
+                const aside = document.querySelector('aside');
+                if (aside) aside.classList.toggle('mobileOpen');
+              }}
+              className={styles.mobileMenuBtn}
+              aria-label="Toggle menu"
+            >
+              <Menu size={20} />
+            </button>
+          </header>
 
-        <main className={styles.mainContent}>{children}</main>
+          <main className={styles.mainContent}>{children}</main>
+        </div>
+
+        <ConfirmDialog
+          isOpen={showWarning}
+          onClose={resetActivity}
+          onConfirm={resetActivity}
+          title="Session Inactivity Warning"
+          description="For security compliance, staff sessions expire after 15 minutes of inactivity. Your session will be closed in 1 minute."
+          confirmText="Stay Signed In"
+          variant="warning"
+          requireReason={false}
+        />
       </div>
-
-      <ConfirmDialog
-        isOpen={showWarning}
-        onClose={resetActivity}
-        onConfirm={resetActivity}
-        title="Session Inactivity Warning"
-        description="For security compliance, staff sessions expire after 15 minutes of inactivity. Your session will be closed in 1 minute."
-        confirmText="Stay Signed In"
-        variant="warning"
-        requireReason={false}
-      />
-    </div>
+    </IncidentModeProvider>
   );
 }

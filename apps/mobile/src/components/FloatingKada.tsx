@@ -34,6 +34,7 @@ import {
   PROTECTIVE_FREEZE_KADA_BODY,
   PROTECTIVE_FREEZE_KADA_SPEC_BODY,
 } from '../utils/protectiveFreeze';
+import { BANK_INCIDENT_KADA } from '../utils/incidentCopy';
 import { Button } from './Button';
 import { Pressable } from './Pressable';
 import { Text } from './Text';
@@ -124,6 +125,8 @@ export interface FloatingKadaProps {
   locked?: boolean;
   /** The Bantay protective freeze has its own mandated bubble copy. */
   protective?: boolean;
+  /** Bank-wide pause copy outranks the personal freeze and ordinary lock. */
+  bankIncident?: boolean;
   onOpenBantay: () => void;
   /** Stage 8O: the bubble's button, never a tap or long-press gesture. */
   onOpenChat: () => void;
@@ -138,6 +141,7 @@ function isToday(isoDate: string): boolean {
 export function FloatingKada({
   locked = false,
   protective = false,
+  bankIncident = false,
   onOpenBantay,
   onOpenChat,
 }: FloatingKadaProps) {
@@ -369,6 +373,17 @@ export function FloatingKada({
   }, []);
 
   const handleTap = useCallback(async () => {
+    if (bankIncident) {
+      if (!reduceMotion) {
+        tapScale.value = withSequence(
+          withSpring(1.06, motion.spring.pop),
+          withSpring(1, motion.spring.pop)
+        );
+      }
+      showBubble(BANK_INCIDENT_KADA.bubble);
+      return;
+    }
+
     if (protective) {
       if (!reduceMotion) {
         tapScale.value = withSequence(
@@ -401,7 +416,7 @@ export function FloatingKada({
     showBubble(
       locked ? `Your account is locked${suffix}` : `Watching your account${suffix}`
     );
-  }, [locked, protective, reduceMotion, showBubble, tapScale]);
+  }, [bankIncident, locked, protective, reduceMotion, showBubble, tapScale]);
 
   const handleLongPress = useCallback(() => {
     try {
@@ -442,11 +457,11 @@ export function FloatingKada({
             variant="body"
             color={colors.ink}
             style={styles.bubbleText}
-            numberOfLines={protective ? 6 : 3}
+            numberOfLines={bankIncident || protective ? 6 : 3}
             maxFontSizeMultiplier={1.4}
           >
             {bubbleCopy}
-            {protective ? `\n${PROTECTIVE_FREEZE_KADA_SPEC_BODY}` : ''}
+            {!bankIncident && protective ? `\n${PROTECTIVE_FREEZE_KADA_SPEC_BODY}` : ''}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -459,20 +474,22 @@ export function FloatingKada({
           >
             <X size={20} color={colors.textSecondary} />
           </Pressable>
-          <Button
-            title="Open Bantay"
-            accessibilityLabel="Open Bantay"
-            icon={
-              <View testID="floating-kada-action-icon">
-                <ShieldCheck size={18} color={colors.textInverse} />
-              </View>
-            }
-            onPress={() => {
-              hideBubble();
-              onOpenBantay();
-            }}
-            style={styles.bubbleAction}
-          />
+          {!bankIncident ? (
+            <Button
+              title="Open Bantay"
+              accessibilityLabel="Open Bantay"
+              icon={
+                <View testID="floating-kada-action-icon">
+                  <ShieldCheck size={18} color={colors.textInverse} />
+                </View>
+              }
+              onPress={() => {
+                hideBubble();
+                onOpenBantay();
+              }}
+              style={styles.bubbleAction}
+            />
+          ) : null}
           <Button
             title="Ask Bantay"
             accessibilityLabel="Ask Bantay"
@@ -511,11 +528,13 @@ export function FloatingKada({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              protective
-                ? 'Bantay, account frozen'
-                : locked
-                  ? 'Bantay, account locked'
-                  : 'Bantay, watching your account'
+              bankIncident
+                ? BANK_INCIDENT_KADA.mascotLabel
+                : protective
+                  ? 'Bantay, account frozen'
+                  : locked
+                    ? 'Bantay, account locked'
+                    : 'Bantay, watching your account'
             }
             feedbackType="none"
             onPress={() => void handleTap()}

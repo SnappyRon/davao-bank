@@ -2,20 +2,27 @@ appId: host.exp.Exponent
 ---
 # Davao Bank Mobile E2E — Bantay lock + risk challenge (manual, device only).
 #
-# Prerequisites (NOT VERIFIED by CI):
-#   - Metro is running in Expo Go and the 8D migration is deployed.
-#   - customer1 has a fresh authenticator (the owner enters the live code).
-#   - The recipient account has not been paid by customer1 before, so the
-#     new-payee signal raises the score to 70 or more with a fresh device.
+# Status: NOT VERIFIED by CI.
+# Prerequisites:
+#   - Metro is running in Expo Go and the Phase 8D migration is deployed.
+#   - Test account has a fresh authenticator (the owner enters the live code).
+#   - The recipient account has not been paid by this user before, so the
+#     new-payee signal + amount (> ₱10,000) + fresh device raises score >= 70.
 #
-# Selectors target the accessibility labels rendered by the app, not raw ids.
+# Selectors target the rendered Phase 7–8 sentence-case labels, not raw ids.
 # The final unlock is a manual checkpoint: the one-hour wait is never shortened.
 
 - launchApp
 
 - runFlow:
     when:
-      visible: 'Sign In'
+      visible: 'Skip onboarding'
+    commands:
+      - tapOn: 'Skip onboarding'
+
+- runFlow:
+    when:
+      visible: 'Sign in'
     commands:
       - tapOn:
           text: 'Email'
@@ -24,25 +31,32 @@ appId: host.exp.Exponent
           text: 'Password'
       - inputText: '${E2E_PASSWORD}'
       - tapOn:
-          text: 'Sign In'
+          text: 'Sign in'
 
 - assertVisible:
-    text: 'Available Balance'
+    text: 'AVAILABLE BALANCE'
 
-# --- CHECK A: high-risk transfer raises the labelled challenge sheet ---
+# --- CHECK A: high-risk transfer raises the RiskChallengeSheet ---
 - tapOn:
     text: 'Transfer'
 - assertVisible:
-    text: 'Transfer · Recipient'
+    text: 'Send money'
+- runFlow:
+    when:
+      visible: 'Send from'
+    commands:
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
 - tapOn:
-    text: 'Account Number'
+    text: 'Other account'
+- tapOn:
+    text: 'Account number'
 - inputText: '1020000002'
 - tapOn:
     text: 'Continue'
-- assertVisible:
-    text: 'Transfer · Amount'
 - tapOn:
-    text: '0.00'
+    text: 'Amount'
 - inputText: '12000'
 - tapOn:
     text: 'Continue'
@@ -50,19 +64,48 @@ appId: host.exp.Exponent
     text: "You're sending"
 - tapOn:
     text: 'Send ₱12,000.00'
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- runFlow:
+    when:
+      visible: 'Authenticator code'
+    commands:
+      - tapOn: 'Authenticator code'
+      - inputText: '${E2E_TOTP_CODE}'
 - assertVisible:
-    text: "Confirm it's me"
+    text: 'Confirmation required'
+- assertVisible:
+    text: 'Bantay noticed something unusual'
+- assertVisible:
+    text: 'Confirm'
 # Cancelling must send nothing.
 - tapOn:
     text: 'Cancel'
 - assertNotVisible:
-    text: 'Money Sent'
+    text: 'Transfer sent'
+- tapOn:
+    text: 'Back'
+- tapOn:
+    text: 'Back'
+- runFlow:
+    when:
+      visible: 'Send from'
+    commands:
+      - tapOn: 'Back'
+- runFlow:
+    when:
+      visible: 'Discard changes?'
+    commands:
+      - tapOn: 'Discard'
 
-# --- CHECK B: lock in one tap, then money entry shows the locked label ---
+# --- CHECK B: lock via Bantay security center, then Home shows locked state ---
 - tapOn:
     text: 'Profile'
-- assertVisible:
-    text: 'Juan dela Cruz'
 - tapOn:
     text: 'Bantay security center'
 - assertVisible:
@@ -70,22 +113,25 @@ appId: host.exp.Exponent
 - tapOn:
     text: 'Lock my account'
 - assertVisible:
-    text: 'Locked since.*'
-    regex: true
-- back
+    text: 'Lock account'
 - tapOn:
-    text: 'Transfer'
+    text: 'Lock account'
+    index: 1
+- assertVisible:
+    text: 'Account locked'
+- assertVisible:
+    text: 'Locked for outgoing money'
+- tapOn:
+    text: 'Back'
+- tapOn:
+    text: 'Home'
 - assertVisible:
     text: 'Account locked — Unlock in Bantay'
-- assertNotVisible:
-    text: 'Send ₱.*'
-    regex: true
-- back
 
-# --- CHECK C: unlock request needs a password and a code ---
+# --- CHECK C: unlock request needs password and authenticator code ---
 - tapOn:
-    text: 'Profile'
-- tapOn:
+    text: 'Account locked — Unlock in Bantay'
+- assertVisible:
     text: 'Bantay security center'
 - tapOn:
     text: 'Request unlock'

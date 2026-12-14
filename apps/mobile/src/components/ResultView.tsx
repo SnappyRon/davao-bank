@@ -272,7 +272,12 @@ export function ResultView({
               <Text variant="caption" color={colors.textSecondary}>
                 {row.label}
               </Text>
-              <Text variant="bodyStrong" color={colors.ink} style={styles.detailValue}>
+              <Text
+                variant="bodyStrong"
+                color={colors.ink}
+                style={styles.detailValue}
+                maxFontSizeMultiplier={1.4}
+              >
                 {row.value}
               </Text>
             </View>

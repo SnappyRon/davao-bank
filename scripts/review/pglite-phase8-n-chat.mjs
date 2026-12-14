@@ -1,11 +1,13 @@
 // Local-only PGlite behaviour checks for Stage 8N (Bantay AI chat backend).
 // No hosted writes, no .env access. The Edge Function's provider call is not
-// emulated here; these checks cover RLS, RPC scoping and reserve-before-call gates.
+// emulated here; these checks cover RLS, RPC scoping and quota reservation/refund.
 
 const CALL_QUOTA = (userId) =>
   `select public.bantay_chat_check_quota('${userId}'::uuid) r`;
 const CALL_RESERVE = (userId) =>
   `select public.bantay_chat_reserve_model_call('${userId}'::uuid) r`;
+const CALL_REFUND = (userId, reservationId) =>
+  `select public.bantay_chat_refund_model_call('${userId}'::uuid, '${reservationId}'::uuid) r`;
 
 export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
   const value = async (sql) => {
@@ -14,6 +16,8 @@ export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
   };
   const quota = async (userId) => (await su(CALL_QUOTA(userId)))[0].r;
   const reserve = async (userId) => (await su(CALL_RESERVE(userId)))[0].r;
+  const refund = async (userId, reservationId) =>
+    (await su(CALL_REFUND(userId, reservationId)))[0].r;
   const open = async (userId, existing = null) =>
     (
       await su(`select public.bantay_chat_open_session($1::uuid, $2::uuid) id`, [
@@ -29,16 +33,36 @@ export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
       return { err: error.message };
     }
   };
+  const counters = async (userId) => ({
+    requests: await count(
+      `select count(*)::int n from public.bantay_chat_requests where user_id='${userId}'`
+    ),
+    daily: Number(
+      (await su(
+        `select coalesce((select message_count from public.bantay_chat_usage where user_id='${userId}'),0) n`
+      ))[0].n
+    ),
+    global: Number(
+      (await su(
+        `select coalesce((select model_calls from public.bantay_chat_global_usage where day=(now() at time zone 'Asia/Manila')::date),0) n`
+      ))[0].n
+    ),
+  });
+  const reset = async () => {
+    await su(`delete from public.bantay_chat_requests`);
+    await su(`delete from public.bantay_chat_usage`);
+    await su(`delete from public.bantay_chat_global_usage`);
+  };
 
   ok(
-    '8N config defaults fail closed with 30/4/500 caps',
+    '8N config defaults fail closed with 200/10/2000 caps',
     (await value(
       `select coalesce((select enabled from public.bantay_chat_config where id), true)::text ||
              ':' || (select per_user_daily_cap::text from public.bantay_chat_config where id) ||
              ':' || (select per_minute_cap::text from public.bantay_chat_config where id) ||
              ':' || (select daily_global_cap::text from public.bantay_chat_config where id) ||
              ':' || (select context_version from public.bantay_chat_config where id)`
-    )) === 'false:30:4:500:1'
+    )) === 'false:200:10:2000:1'
   );
 
   const anonConfig = await as('anon', null, `select * from public.bantay_chat_config`);
@@ -68,87 +92,116 @@ export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
   );
 
   await su(`update public.bantay_chat_config set enabled = true where id`);
+  await reset();
   r = await quota(U.A);
   ok(
-    '8N first allowed chat reserves one daily message and minute slot',
-    r.allowed === true && r.quota_remaining === 29,
+    '8N quota check reports the full daily allowance without consuming it',
+    r.allowed === true && r.quota_remaining === 200,
     JSON.stringify(r)
   );
+  await quota(U.A);
+  await quota(U.A);
   ok(
-    '8N quota writes per-user daily and rolling-minute rows',
-    (await count(
-      `select count(*)::int n from public.bantay_chat_usage where user_id='${U.A}' and message_count=1`
-    )) === 1 &&
-      (await count(
-        `select count(*)::int n from public.bantay_chat_requests where user_id='${U.A}'`
-      )) === 1
+    '8N curated/fallback checks never consume daily, minute or global counters',
+    JSON.stringify(await counters(U.A)) === JSON.stringify({ requests: 0, daily: 0, global: 0 }),
+    JSON.stringify(await counters(U.A))
   );
 
   await su(`update public.bantay_chat_config set per_minute_cap = 2 where id`);
-  await su(`delete from public.bantay_chat_requests where user_id='${U.A}'`);
-  await su(`delete from public.bantay_chat_usage where user_id='${U.A}'`);
-  await quota(U.A);
-  await quota(U.A);
-  r = await quota(U.A);
+  await reset();
+  const minute1 = await reserve(U.A);
+  const minute2 = await reserve(U.A);
+  r = await reserve(U.A);
   ok(
-    '8N fourth message in a rolling minute is blocked',
-    r.allowed === false && r.reason === 'rate_limited',
-    JSON.stringify(r)
+    '8N model reservations enforce the rolling-minute cap atomically',
+    minute1.allowed === true &&
+      minute2.allowed === true &&
+      r.allowed === false &&
+      r.reason === 'rate_limited',
+    JSON.stringify({ minute1, minute2, blocked: r })
   );
   ok(
-    '8N rejected minute row does not consume another daily message',
-    (await value(
-      `select message_count from public.bantay_chat_usage where user_id='${U.A}'`
-    )) === 2
+    '8N each allowed reservation consumes all three counters',
+    JSON.stringify(await counters(U.A)) === JSON.stringify({ requests: 2, daily: 2, global: 2 }),
+    JSON.stringify(await counters(U.A))
+  );
+  const refunded = await refund(U.A, minute1.reservation_id);
+  ok(
+    '8N refund returns the minute, daily and global slots',
+    refunded.refunded === true &&
+      JSON.stringify(await counters(U.A)) === JSON.stringify({ requests: 1, daily: 1, global: 1 }),
+    JSON.stringify({ refunded, counters: await counters(U.A) })
+  );
+  const refundAgain = await refund(U.A, minute1.reservation_id);
+  ok(
+    '8N a repeated refund is a no-op',
+    refundAgain.refunded === false &&
+      JSON.stringify(await counters(U.A)) === JSON.stringify({ requests: 1, daily: 1, global: 1 }),
+    JSON.stringify({ refundAgain, counters: await counters(U.A) })
+  );
+  const foreignRefund = await refund(U.B, minute2.reservation_id);
+  ok(
+    '8N refund cannot undo another user reservation',
+    foreignRefund.refunded === false &&
+      JSON.stringify(await counters(U.A)) === JSON.stringify({ requests: 1, daily: 1, global: 1 }),
+    JSON.stringify({ foreignRefund, counters: await counters(U.A) })
   );
 
   await su(
     `update public.bantay_chat_config set per_minute_cap = 10, per_user_daily_cap = 2 where id`
   );
-  await su(`delete from public.bantay_chat_requests where user_id='${U.B}'`);
-  await su(`delete from public.bantay_chat_usage where user_id='${U.B}'`);
-  await quota(U.B);
-  await quota(U.B);
-  r = await quota(U.B);
+  await reset();
+  await reserve(U.B);
+  await reserve(U.B);
+  r = await reserve(U.B);
   ok(
     '8N per-user daily cap is enforced in Asia/Manila days',
     r.allowed === false && r.reason === 'daily_limit',
     JSON.stringify(r)
   );
   ok(
-    '8N rejected daily message is rolled back',
-    (await value(
-      `select message_count from public.bantay_chat_usage where user_id='${U.B}'`
-    )) === 2
+    '8N a rejected daily reservation does not consume another slot',
+    (await counters(U.B)).daily === 2,
+    JSON.stringify(await counters(U.B))
   );
 
-  await su(`update public.bantay_chat_config set daily_global_cap = 2 where id`);
-  await su(`delete from public.bantay_chat_global_usage`);
-  r = await reserve(U.A);
-  const firstGlobal = r.model_calls;
-  await reserve(U.B);
+  await su(
+    `update public.bantay_chat_config set per_user_daily_cap = 200, daily_global_cap = 2 where id`
+  );
+  await reset();
+  const global1 = await reserve(U.A);
+  const global2 = await reserve(U.B);
   r = await reserve(U.A);
   ok(
     '8N global provider cap reserves atomically before the call',
-    firstGlobal === 1 &&
+    global1.allowed === true &&
+      global2.allowed === true &&
       r.allowed === false &&
-      r.limit_reached === true &&
-      r.model_calls === 2,
-    JSON.stringify(r)
+      r.reason === 'global_limit',
+    JSON.stringify({ global1, global2, blocked: r })
   );
   ok(
-    '8N rejected global reservation does not increment the counter',
-    (await value(
-      `select model_calls from public.bantay_chat_global_usage where day=(now() at time zone 'Asia/Manila')::date`
-    )) === 2
+    '8N a rejected global reservation does not increment the counter',
+    (await counters(U.A)).global === 2,
+    JSON.stringify(await counters(U.A))
+  );
+  await refund(U.B, global2.reservation_id);
+  ok(
+    '8N refund frees a global slot for a later AI answer',
+    (await reserve(U.A)).allowed === true && (await counters(U.A)).global === 2,
+    JSON.stringify(await counters(U.A))
   );
 
   const deniedCallerQuota = await cust(U.A, CALL_QUOTA(U.A));
   const deniedCallerReserve = await cust(U.A, CALL_RESERVE(U.A));
+  const deniedCallerRefund = await cust(
+    U.A,
+    CALL_REFUND(U.A, '00000000-0000-0000-0000-000000000000')
+  );
   ok(
-    '8N customers cannot call quota or reservation RPCs',
-    !!deniedCallerQuota.err && !!deniedCallerReserve.err,
-    `${deniedCallerQuota.err || ''} ${deniedCallerReserve.err || ''}`
+    '8N customers cannot call quota, reservation or refund RPCs',
+    !!deniedCallerQuota.err && !!deniedCallerReserve.err && !!deniedCallerRefund.err,
+    `${deniedCallerQuota.err || ''} ${deniedCallerReserve.err || ''} ${deniedCallerRefund.err || ''}`
   );
 
   const sA = await open(U.A);
@@ -207,6 +260,25 @@ export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
     su(`select public.bantay_chat_save_messages($1::uuid,$2::uuid,'x','y')`, [U.B, s1])
   );
   ok('8N saving to another user session fails', !!crossSave.err, crossSave.err || '');
+
+  const sourceSession = await open(U.A);
+  for (const source of ['curated', 'card']) {
+    await su(
+      `select public.bantay_chat_save_messages($1::uuid,$2::uuid,'u',$3,'[]'::jsonb,$4)`,
+      [U.A, sourceSession, `${source} reply`, source]
+    );
+  }
+  const storedSources = (
+    await su(
+      `select distinct source from public.bantay_chat_messages where session_id=$1 order by source`,
+      [sourceSession]
+    )
+  ).map((item) => item.source);
+  ok(
+    '8N curated and card answer sources are storable',
+    storedSources.includes('curated') && storedSources.includes('card'),
+    JSON.stringify(storedSources)
+  );
 
   const tooLong = await su(
     `select public.bantay_chat_save_messages($1::uuid,$2::uuid,$3,$4)`,
@@ -311,6 +383,6 @@ export async function runPhase8NChatTests({ as, su, cust, ok, U }) {
     `truncate public.bantay_chat_sessions, public.bantay_chat_messages, public.bantay_chat_requests, public.bantay_chat_usage, public.bantay_chat_global_usage restart identity`
   );
   await su(
-    `update public.bantay_chat_config set enabled=false, per_user_daily_cap=30, per_minute_cap=4, daily_global_cap=500, context_version='1' where id`
+    `update public.bantay_chat_config set enabled=false, per_user_daily_cap=200, per_minute_cap=10, daily_global_cap=2000, context_version='1' where id`
   );
 }

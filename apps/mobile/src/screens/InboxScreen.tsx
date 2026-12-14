@@ -36,6 +36,12 @@ import {
   PROTECTIVE_FREEZE_TITLE,
 } from '../utils/protectiveFreeze';
 import {
+  BANK_INCIDENT_END_NOTIFICATION_TYPES,
+  BANK_INCIDENT_INBOX,
+  BANK_INCIDENT_START_NOTIFICATION_TYPES,
+  isBankIncidentNotificationType,
+} from '../utils/incidentCopy';
+import {
   Screen,
   Text,
   EmptyState,
@@ -58,6 +64,16 @@ interface InboxScreenProps {
   onUnreadCountChange?: (count: number) => void;
 }
 
+const isIncidentStart = (type: string | null | undefined): boolean =>
+  BANK_INCIDENT_START_NOTIFICATION_TYPES.includes(
+    type as (typeof BANK_INCIDENT_START_NOTIFICATION_TYPES)[number]
+  );
+
+const isIncidentEnd = (type: string | null | undefined): boolean =>
+  BANK_INCIDENT_END_NOTIFICATION_TYPES.includes(
+    type as (typeof BANK_INCIDENT_END_NOTIFICATION_TYPES)[number]
+  );
+
 /** Sentence-case titles (Wording table: Money sent / Transfer reversed / …). */
 const TYPE_TITLES: Record<string, string> = {
   transfer_out: 'Money sent',
@@ -78,11 +94,19 @@ const TYPE_TITLES: Record<string, string> = {
 };
 
 export function notificationTitle(type: string | null): string {
+  if (isIncidentStart(type)) return BANK_INCIDENT_INBOX.start.title;
+  if (isIncidentEnd(type)) return BANK_INCIDENT_INBOX.end.title;
   return (type && TYPE_TITLES[type]) || 'Account update';
 }
 
 function notificationIcon(type: string | null): { icon: React.ReactNode; bg: string } {
   const t = type ?? '';
+  if (isBankIncidentNotificationType(t)) {
+    return {
+      icon: <ShieldAlert size={LIST_ICON_SIZE} color={colors.redText} />,
+      bg: colors.tintRed,
+    };
+  }
   if (t === 'transfer_in') {
     return {
       icon: <ArrowDownLeft size={LIST_ICON_SIZE} color={colors.primary} />,
@@ -329,6 +353,11 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
 
   const openNotification = (item: Notification) => {
     if (!item.read) void markAsRead(item.id);
+    // A bank-wide notice opens Bantay chat, never a money flow or unlock path.
+    if (isBankIncidentNotificationType(item.type)) {
+      navigation.navigate('BantayChat');
+      return;
+    }
     // A protective freeze opens the Bantay security center, never a money flow.
     if (item.type === BANTAY_PROTECTIVE_LOCK_NOTIFICATION_TYPE) {
       navigation.navigate('BantaySecurity');
@@ -443,7 +472,12 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
               const title = notificationTitle(item.type);
               const time = formatNotificationTime(item.created_at);
               const { icon, bg } = notificationIcon(item.type);
-              const a11yLabel = [item.read ? null : 'Unread', title, item.message, time]
+              const message = isIncidentStart(item.type)
+                ? BANK_INCIDENT_INBOX.start.message
+                : isIncidentEnd(item.type)
+                  ? BANK_INCIDENT_INBOX.end.message
+                  : item.message;
+              const a11yLabel = [item.read ? null : 'Unread', title, message, time]
                 .filter(Boolean)
                 .join(', ');
               return (
@@ -473,7 +507,7 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
                         color={colors.textSecondary}
                         numberOfLines={2}
                       >
-                        {item.message}
+                        {message}
                       </Text>
                     </View>
                     <View style={styles.trailing}>

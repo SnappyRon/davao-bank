@@ -5,8 +5,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AccessibilityInfo, TextInput, View, StyleSheet } from 'react-native';
-import { AlertCircle } from 'lucide-react-native';
+import { AccessibilityInfo, ScrollView, TextInput, View, StyleSheet } from 'react-native';
+import { AlertCircle, ArrowDownUp } from 'lucide-react-native';
 import {
   colors,
   radius,
@@ -14,7 +14,6 @@ import {
   size,
   typography,
   type FXPair,
-  formatFXRate,
   formatFXAmount,
   convertFXAmount,
 } from '@davao-bank/shared';
@@ -23,7 +22,6 @@ import { Card } from '../../components/Card';
 import { Pressable } from '../../components/Pressable';
 import { Skeleton } from '../../components/Skeleton';
 import { EmptyState } from '../../components/EmptyState';
-import { Button } from '../../components/Button';
 export interface FXConverterRef {
   focus: () => void;
 }
@@ -43,13 +41,13 @@ const MONTHS = [
   'Dec',
 ];
 
-/** "2026-11-20" → "Nov 20, 2026". */
+/** "2026-11-20" → "Nov 20". */
 function formatRateDate(isoDate: string | null): string {
   if (!isoDate) return '—';
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!match) return isoDate;
-  const [, y, month, day] = match;
-  return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${Number(y)}`;
+  const [, , month, day] = match;
+  return `${MONTHS[Number(month) - 1]} ${Number(day)}`;
 }
 
 /** "1,000.00" → 100000 centavos; caps at 2 decimals; non-numeric → 0. */
@@ -112,7 +110,8 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
     const outputCurrency = isPhpToFx ? base : 'PHP';
     const inputPrefix = isPhpToFx ? '₱' : `${base} `;
     const outputPrefix = isPhpToFx ? `${base} ` : '₱';
-    const inputLabel = isPhpToFx ? 'Amount (PHP)' : `Amount (${base})`;
+    const inputLabel = isPhpToFx ? 'You send ₱' : `You send ${base}`;
+    const outputLabel = isPhpToFx ? `You get ${base}` : 'You get ₱';
 
     const conversion = useMemo(() => {
       if (!amount || !rate) return null;
@@ -125,6 +124,14 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
       ? formatFXAmount(conversion.resultMinor, outputCurrency)
       : null;
 
+    const rateDisplay2dp =
+      rate != null
+        ? Number(rate).toLocaleString('en-PH', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        : '';
+
     const announceStale = useCallback(() => {
       if (stale && rateDate) {
         AccessibilityInfo.announceForAccessibility(
@@ -133,10 +140,11 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
       }
     }, [stale, rateDate]);
 
-    // Announce when the stale state becomes current (e.g. route opens on a stale rate).
     useMemo(() => {
       announceStale();
     }, [announceStale]);
+
+    const quickAmounts = [100, 500, 1000, 5000];
 
     return (
       <Card variant="default" style={styles.card}>
@@ -159,64 +167,22 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
           />
         ) : (
           <>
-            {/* Direction toggle — ₱ ↔ FX currency */}
-            <View style={styles.directionRow}>
-              <Pressable
-                onPress={() => setDirection('PHP_TO_FX')}
-                feedbackType="scale"
-                accessibilityRole="button"
-                accessibilityLabel={`Convert ₱ to ${base}`}
-                accessibilityState={{ selected: isPhpToFx }}
-                style={[
-                  styles.directionButton,
-                  isPhpToFx && styles.directionButtonSelected,
-                ]}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  variant="label"
-                  color={isPhpToFx ? colors.primary : colors.ink}
-                  style={styles.directionText}
-                  maxFontSizeMultiplier={1.4}
-                >
-                  ₱ → {base}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setDirection('FX_TO_PHP')}
-                feedbackType="scale"
-                accessibilityRole="button"
-                accessibilityLabel={`Convert ${base} to ₱`}
-                accessibilityState={{ selected: !isPhpToFx }}
-                style={[
-                  styles.directionButton,
-                  !isPhpToFx && styles.directionButtonSelected,
-                ]}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  variant="label"
-                  color={!isPhpToFx ? colors.primary : colors.ink}
-                  style={styles.directionText}
-                  maxFontSizeMultiplier={1.4}
-                >
-                  {base} → ₱
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Amount input (AmountInput/TextField pattern: label + helper text + bordered box + error text) */}
             <Text
               variant="label"
               color={colors.textSecondary}
               style={styles.inputLabel}
               maxFontSizeMultiplier={1.4}
             >
-              {inputLabel}
+              You send
             </Text>
             <View style={styles.inputRow}>
-              <Text variant="amount" color={colors.ink} style={styles.inputPrefix}>
-                {inputPrefix}
+              <Text
+                variant="amount"
+                color={colors.ink}
+                style={styles.inputPrefix}
+                maxFontSizeMultiplier={1.4}
+              >
+                {isPhpToFx ? '₱' : `${base} `}
               </Text>
               <TextInput
                 ref={inputRef}
@@ -240,54 +206,85 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
               Up to 2 decimal places.
             </Text>
 
-            {/* Conversion result */}
-            {conversion ? (
-              <View style={styles.resultRow}>
-                <Text
-                  variant="amount"
-                  color={colors.ink}
-                  style={styles.resultAmount}
-                  maxFontSizeMultiplier={1.4}
-                >
-                  {outputPrefix}
-                  {convertedAmount}
-                </Text>
-                <Text
-                  variant="caption"
-                  color={colors.textMuted}
-                  style={styles.resultHint}
-                  maxFontSizeMultiplier={1.4}
-                >
-                  {amount} {inputPrefix.trim()} → {convertedAmount} {outputPrefix.trim()}
-                </Text>
-              </View>
-            ) : amount ? (
-              <Text variant="caption" color={colors.textMuted} style={styles.emptyText}>
-                Enter an amount to convert.
-              </Text>
-            ) : null}
+            <View style={styles.swapRow}>
+              <View style={styles.swapLine} />
+              <Pressable
+                onPress={() => setDirection(isPhpToFx ? 'FX_TO_PHP' : 'PHP_TO_FX')}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isPhpToFx ? `Switch to send ${base}` : 'Switch to send PHP'
+                }
+                style={styles.swapButton}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <ArrowDownUp size={20} color={colors.primary} />
+              </Pressable>
+              <View style={styles.swapLine} />
+            </View>
 
-            {/* Reference rate + date */}
-            <View style={styles.rateDateRow}>
+            <Text
+              variant="label"
+              color={colors.textSecondary}
+              style={styles.inputLabel}
+              maxFontSizeMultiplier={1.4}
+            >
+              {outputLabel}
+            </Text>
+            <View style={[styles.inputRow, styles.outputRow]}>
               <Text
-                variant="caption"
-                color={colors.textMuted}
-                style={styles.rateDateText}
+                variant="amount"
+                color={colors.ink}
+                style={styles.inputPrefix}
                 maxFontSizeMultiplier={1.4}
               >
-                Reference rate · {formatRateDate(rateDate)}
+                {outputPrefix}
               </Text>
               <Text
-                variant="caption"
-                color={colors.textMuted}
-                style={styles.rateText}
-                maxFontSizeMultiplier={1.4}
+                variant="amount"
+                color={colors.textSecondary}
+                style={styles.outputText}
               >
-                1 {base} = ₱{formatFXRate(rate, base)}
+                {convertedAmount != null
+                  ? Number(convertedAmount).toLocaleString('en-PH', {
+                      minimumFractionDigits: outputCurrency === 'JPY' ? 0 : 2,
+                      maximumFractionDigits: outputCurrency === 'JPY' ? 0 : 2,
+                    })
+                  : '—'}
               </Text>
             </View>
 
-            {/* Stale-rate notice — alert role, announced */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickRow}
+            >
+              {quickAmounts.map((qa) => (
+                <Pressable
+                  key={qa}
+                  onPress={() => setAmount(groupAmount(String(qa)))}
+                  style={styles.quickChip}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use ${qa} ${isPhpToFx ? 'PHP' : base}`}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+                >
+                  <Text variant="label" color={colors.ink} maxFontSizeMultiplier={1.4}>
+                    {isPhpToFx
+                      ? `₱${qa.toLocaleString('en-PH')}`
+                      : `${base} ${qa.toLocaleString('en-PH')}`}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Text
+              variant="caption"
+              color={colors.textMuted}
+              style={styles.footnoteText}
+              maxFontSizeMultiplier={1.4}
+            >
+              Reference rate · {formatRateDate(rateDate)} · 1 {base} = ₱{rateDisplay2dp}
+            </Text>
+
             {stale && rateDate && (
               <View
                 style={styles.staleNotice}
@@ -300,7 +297,6 @@ const FXConverter = React.forwardRef<FXConverterRef, FXConverterProps>(
                   variant="caption"
                   color={colors.orangeText}
                   style={styles.staleNoticeText}
-                  maxFontSizeMultiplier={1.4}
                 >
                   Rate last updated {formatRateDate(rateDate)} — conversion is indicative
                   only.
@@ -322,32 +318,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    marginTop: spacing.lg,
-  },
-  directionRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  directionButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: size.touch,
-    minWidth: size.touch,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.sm,
-  },
-  directionButtonSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  directionText: {
-    color: colors.ink,
+    marginTop: spacing.sm,
   },
   skeletonWrapper: {
     gap: spacing.sm,
@@ -366,15 +337,9 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: radius.sm,
   },
-  emptyState: {
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  emptyText: {
-    textAlign: 'center',
-  },
   inputLabel: {
     marginBottom: spacing.xs,
+    marginTop: spacing.sm,
   },
   inputRow: {
     flexDirection: 'row',
@@ -385,6 +350,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     minHeight: size.control,
     paddingHorizontal: spacing.base,
+  },
+  outputRow: {
+    backgroundColor: colors.surfaceSubtle,
   },
   inputPrefix: {
     marginRight: spacing.xs,
@@ -397,23 +365,53 @@ const styles = StyleSheet.create({
     color: colors.ink,
     padding: 0,
   },
+  outputText: {
+    flex: 1,
+  },
+  swapRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: spacing.sm,
+  },
+  swapLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
+  },
+  swapButton: {
+    marginHorizontal: spacing.sm,
+    minWidth: size.touch,
+    minHeight: size.touch,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
   helperText: {
     marginTop: spacing.xs,
   },
-  resultRow: {
-    marginTop: spacing.md,
-  },
-  resultAmount: {},
-  resultHint: {
-    marginTop: spacing.xs,
-  },
-  rateDateRow: {
+  quickRow: {
     flexDirection: 'row',
-    marginTop: spacing.md,
-    gap: spacing.sm,
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingRight: spacing.sm,
   },
-  rateDateText: {},
-  rateText: {},
+  quickChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    minHeight: size.touch,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  footnoteText: {
+    marginTop: spacing.md,
+  },
   staleNotice: {
     flexDirection: 'row',
     alignItems: 'center',

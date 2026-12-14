@@ -26,6 +26,7 @@ export interface ButtonProps {
   accessibilityLabel?: string;
   /** Overrides the derived state, e.g. the Bantay chat Send button. */
   accessibilityState?: AccessibilityState;
+  maxFontSizeMultiplier?: number;
 }
 
 export function Button({
@@ -39,6 +40,7 @@ export function Button({
   icon,
   accessibilityLabel,
   accessibilityState,
+  maxFontSizeMultiplier,
 }: ButtonProps) {
   const isInteractive = !disabled && !loading;
 
@@ -125,6 +127,7 @@ export function Button({
         <Text
           variant="bodyStrong"
           color={getTextColor()}
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
           style={[styles.text, textStyle]}
         >
           {title}

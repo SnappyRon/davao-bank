@@ -4,6 +4,7 @@ import {
   BANTAY_CHAT_MINUTE_LIMIT_REPLY,
   BANTAY_CHAT_MODEL_ID,
   BANTAY_CHAT_NO_ARTICLE_REPLY,
+  BANTAY_CHAT_OUT_OF_SCOPE_REPLY,
   BANTAY_CHAT_REFUSAL_REPLY,
   BANTAY_CHAT_SYSTEM_PROMPT,
 } from '../bantay/chatConfig';
@@ -58,7 +59,14 @@ function makeClients() {
       if (name === 'bantay_chat_open_session') return rpcResult(SESSION);
       if (name === 'bantay_chat_check_quota')
         return rpcResult({ allowed: true, quota_remaining: 27 });
-      if (name === 'bantay_chat_reserve_model_call') return rpcResult({ allowed: true });
+      if (name === 'bantay_chat_reserve_model_call')
+        return rpcResult({
+          allowed: true,
+          quota_remaining: 26,
+          reservation_id: `res-${calls.length}`,
+        });
+      if (name === 'bantay_chat_refund_model_call')
+        return rpcResult({ refunded: true, quota_remaining: 27 });
       if (name === 'bantay_chat_load_history') return rpcResult([]);
       if (name === 'bantay_chat_save_messages') return rpcResult({ ok: true });
       void args;
@@ -78,8 +86,9 @@ function modelFetch(text: string | null, status = 200): FetchImpl {
 }
 
 const validModelJson = JSON.stringify({
+  topic: 'app_navigation',
+  language: 'english',
   reply: 'Bantay shows masked security events only.',
-  actions: [],
   refused: false,
 });
 
@@ -172,19 +181,25 @@ describe('Bantay chat request pipeline', () => {
     expect((result.body as { reply: string }).reply).toContain('Ablihi ang Bantay');
   });
 
-  it('uses the fixed no-article reply for unapproved guide questions', async () => {
+  it('tries the model before the fixed no-article reply for unapproved questions', async () => {
     const deps = baseDeps({
-      body: { message: 'How do I freeze my card?', session_id: SESSION },
+      body: { message: 'How do I renew my passport?', session_id: SESSION },
     });
-    const fetchMock = jest.fn() as never;
-    deps.fetchImpl = fetchMock;
+    deps.fetchImpl = modelFetch(
+      JSON.stringify({
+        topic: 'unknown',
+        language: 'english',
+        reply: BANTAY_CHAT_NO_ARTICLE_REPLY,
+        refused: false,
+      })
+    );
     const result = await handleBantayChat(deps);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(deps.fetchImpl).toHaveBeenCalled();
     expect(result.body).toEqual(
       expect.objectContaining({
         reply: BANTAY_CHAT_NO_ARTICLE_REPLY,
-        actions: ['open_support'],
-        source: 'article',
+        actions: [],
+        source: 'curated',
       })
     );
   });
@@ -225,18 +240,26 @@ describe('Bantay chat request pipeline', () => {
       expect(body.model).toBe(BANTAY_CHAT_MODEL_ID);
       expect(body.store).toBe(false);
       expect(body.system_instruction).toBe(BANTAY_CHAT_SYSTEM_PROMPT);
-      expect(
-        body.generation_config.response_format.json_schema.schema.properties.actions.items
-          .enum
-      ).toEqual([
-        'open_bantay',
-        'open_profile_security',
-        'open_transfer',
-        'open_activity',
-        'open_bills',
-        'open_schedules',
-        'open_support',
-      ]);
+      expect(body.response_format).toEqual({
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            topic: { type: 'string', enum: expect.any(Array) },
+            language: { type: 'string', enum: ['english', 'filipino', 'cebuano'] },
+            reply: { type: 'string' },
+            refused: { type: 'boolean' },
+          },
+          required: ['topic', 'language', 'reply', 'refused'],
+          additionalProperties: false,
+        },
+      });
+      expect(body.response_format.schema.properties.topic.enum).toContain(
+        'password_change'
+      );
+      expect(body.response_format.schema.properties.topic.enum).not.toContain('actions');
+      expect(body.generation_config).not.toHaveProperty('response_format');
       expect(body.generation_config.seed).toBe(0);
       expect(body.generation_config.thinking_level).toBe('minimal');
       expect(body.generation_config.max_output_tokens).toBe(300);
@@ -259,12 +282,47 @@ describe('Bantay chat request pipeline', () => {
     expect(result.body).toEqual(
       expect.objectContaining({
         source: 'ai',
-        quota_remaining: 27,
+        quota_remaining: 26,
         actions: [],
         session_id: SESSION,
       })
     );
     expect(order).toContain('rpc:bantay_chat_save_messages');
+  });
+
+  it('uses the Interactions API response_format shape so chat answers are not all fallbacks', async () => {
+    const deps = baseDeps();
+    const diagnostics: string[] = [];
+    deps.diagnostic = (code) => {
+      diagnostics.push(code);
+    };
+    deps.fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      // The hosted v1beta endpoint returned 400 for this legacy OpenAI shape.
+      // It is the exact bug this test guards against.
+      if (body.generation_config?.response_format?.type === 'json_schema') {
+        return { ok: false, status: 400, json: async () => ({}) };
+      }
+      if (
+        body.response_format?.type !== 'text' ||
+        body.response_format?.mime_type !== 'application/json' ||
+        typeof body.response_format?.schema !== 'object'
+      ) {
+        return { ok: false, status: 400, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ output_text: validModelJson }),
+      };
+    }) as unknown as FetchImpl;
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.body).toEqual(
+      expect.objectContaining({ source: 'ai', reply: JSON.parse(validModelJson).reply })
+    );
+    expect(diagnostics).toEqual([]);
   });
 
   it('retries only on retryable provider failures and reserves again before retry', async () => {
@@ -274,7 +332,15 @@ describe('Bantay chat request pipeline', () => {
     deps.service.rpc = jest.fn(async (name, args) => {
       if (name === 'bantay_chat_reserve_model_call') {
         order.push('reserve');
-        return rpcResult({ allowed: true });
+        return rpcResult({
+          allowed: true,
+          quota_remaining: 8,
+          reservation_id: 'retry-res',
+        });
+      }
+      if (name === 'bantay_chat_refund_model_call') {
+        order.push('refund');
+        return rpcResult({ refunded: true, quota_remaining: 9 });
       }
       if (name === 'bantay_chat_open_session') return rpcResult(SESSION);
       if (name === 'bantay_chat_check_quota')
@@ -295,7 +361,7 @@ describe('Bantay chat request pipeline', () => {
     }) as unknown as FetchImpl;
 
     const result = await handleBantayChat(deps);
-    expect(order).toEqual(['reserve', 'fetch', 'reserve', 'fetch']);
+    expect(order).toEqual(['reserve', 'fetch', 'refund', 'reserve', 'fetch']);
     expect((result.body as { source: string }).source).toBe('ai');
   });
 
@@ -320,12 +386,51 @@ describe('Bantay chat request pipeline', () => {
     );
 
     const invalid = baseDeps({
-      fetchImpl: modelFetch('{"reply":"Send ₱50,000 now.","actions":[],"refused":false}'),
+      fetchImpl: modelFetch(
+        JSON.stringify({
+          topic: 'app_navigation',
+          language: 'english',
+          reply: 'Send ₱50,000 now.',
+          refused: false,
+        })
+      ),
     });
+    const invalidCodes: string[] = [];
+    invalid.diagnostic = (code) => {
+      invalidCodes.push(code);
+    };
     const invalidResult: BantayChatResult = await handleBantayChat(invalid);
     expect(invalidResult.body).toEqual(
       expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
     );
+    expect(invalidCodes).toEqual(['validator_amount_band']);
+
+    const unparseable = baseDeps({ fetchImpl: modelFetch('{not json}') });
+    const parseCodes: string[] = [];
+    unparseable.diagnostic = (code) => {
+      parseCodes.push(code);
+    };
+    const parseResult = await handleBantayChat(unparseable);
+    expect(parseResult.body).toEqual(
+      expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
+    );
+    expect(parseCodes).toEqual(['validator_parse']);
+
+    const responseParse = baseDeps({
+      fetchImpl: (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new Error('bad payload');
+        },
+      })) as unknown as FetchImpl,
+    });
+    const responseCodes: string[] = [];
+    responseParse.diagnostic = (code) => {
+      responseCodes.push(code);
+    };
+    await handleBantayChat(responseParse);
+    expect(responseCodes).toContain('model_parse');
 
     const noKey = baseDeps({ apiKey: null, fetchImpl: jest.fn() as never });
     await handleBantayChat(noKey);
@@ -334,6 +439,10 @@ describe('Bantay chat request pipeline', () => {
 
   it('does not retry 4xx, retries a timeout once, and fails closed on a missing quota RPC', async () => {
     const badRequest = baseDeps();
+    const badCodes: string[] = [];
+    badRequest.diagnostic = (code) => {
+      badCodes.push(code);
+    };
     const badFetch = jest.fn(async () => ({
       ok: false,
       status: 400,
@@ -341,6 +450,7 @@ describe('Bantay chat request pipeline', () => {
     })) as never;
     badRequest.fetchImpl = badFetch;
     const badResult = await handleBantayChat(badRequest);
+    expect(badCodes).toEqual(['model_http_400']);
     expect(badFetch).toHaveBeenCalledTimes(1);
     expect(badResult.body).toEqual(
       expect.objectContaining({ reply: BANTAY_CHAT_FALLBACK_REPLY, source: 'fallback' })
@@ -348,6 +458,10 @@ describe('Bantay chat request pipeline', () => {
     expect(JSON.stringify(badResult.body)).not.toContain('raw provider detail');
 
     const timeout = baseDeps();
+    const timeoutCodes: string[] = [];
+    timeout.diagnostic = (code) => {
+      timeoutCodes.push(code);
+    };
     let timeoutCall = 0;
     timeout.fetchImpl = (async () => {
       timeoutCall += 1;
@@ -359,6 +473,7 @@ describe('Bantay chat request pipeline', () => {
       };
     }) as unknown as FetchImpl;
     const timeoutResult = await handleBantayChat(timeout);
+    expect(timeoutCodes).toEqual(['model_timeout']);
     expect(timeoutCall).toBe(2);
     expect(timeoutResult.body).toEqual(expect.objectContaining({ source: 'ai' }));
 
@@ -385,13 +500,27 @@ describe('Bantay chat request pipeline', () => {
     let fetches = 0;
     deps.service.rpc = jest.fn(async (name, args) => {
       if (name === 'bantay_chat_open_session') return rpcResult(SESSION);
-      if (name === 'bantay_chat_check_quota') {
+      // The kill switch check no longer consumes; the provider reservation is
+      // the only gate for parallel AI calls.
+      if (name === 'bantay_chat_check_quota')
+        return rpcResult({ allowed: true, quota_remaining: 30 });
+      if (name === 'bantay_chat_reserve_model_call') {
         accepted += 1;
         return accepted <= 4
-          ? rpcResult({ allowed: true, quota_remaining: 30 - accepted })
-          : rpcResult({ allowed: false, reason: 'rate_limited', quota_remaining: 0 });
+          ? rpcResult({
+              allowed: true,
+              quota_remaining: 30 - accepted,
+              reservation_id: `parallel-${accepted}`,
+            })
+          : rpcResult({
+              allowed: false,
+              reason: 'rate_limited',
+              quota_remaining: 30,
+              limit_reached: true,
+            });
       }
-      if (name === 'bantay_chat_reserve_model_call') return rpcResult({ allowed: true });
+      if (name === 'bantay_chat_refund_model_call')
+        return rpcResult({ refunded: true, quota_remaining: 30 });
       if (name === 'bantay_chat_save_messages') return rpcResult({ ok: true });
       void args;
       return rpcResult(null);
@@ -463,5 +592,177 @@ describe('Bantay chat request pipeline', () => {
         'unlock_account',
       ])
     );
+  });
+
+  it('emits only real progress steps, in pipeline order, with id-only payloads', async () => {
+    const deps = baseDeps();
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.status).toBe(200);
+    expect(steps).toEqual([{ step: 'writing' }]);
+    expect((result.body as { used_steps: string[] }).used_steps).toEqual(['writing']);
+    for (const step of steps) {
+      expect(Object.keys(step)).toEqual(['step']);
+      expect(['reading_alerts', 'checking_guide', 'writing']).toContain(step.step);
+    }
+    expect(JSON.stringify(steps)).not.toMatch(
+      /password|₱|account number|GEMINI|guide text/i
+    );
+  });
+
+  it('does not report reading alerts for an approved guide answer', async () => {
+    const deps = baseDeps({
+      body: { message: 'Unsaon pag lock sa account?', session_id: SESSION },
+    });
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+    const fetchMock = jest.fn() as never;
+    deps.fetchImpl = fetchMock;
+
+    const result = await handleBantayChat(deps);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((result.body as { source: string }).source).toBe('article');
+    expect(steps).toEqual([{ step: 'checking_guide' }, { step: 'writing' }]);
+  });
+
+  it('emits no steps when quota or the kill switch stops the request early', async () => {
+    const deps = baseDeps();
+    const steps: Record<string, unknown>[] = [];
+    deps.onStep = (data) => {
+      steps.push({ ...data });
+    };
+    deps.service.rpc = jest.fn(async (name) => {
+      if (name === 'bantay_chat_open_session') return rpcResult(SESSION);
+      if (name === 'bantay_chat_check_quota') {
+        return rpcResult({ allowed: false, reason: 'chat_disabled', quota_remaining: 0 });
+      }
+      return rpcResult(null);
+    }) as never;
+
+    const result = await handleBantayChat(deps);
+
+    expect((result.body as { source: string }).source).toBe('fallback');
+    expect(steps).toEqual([]);
+  });
+
+  it('keeps answering when a progress listener fails', async () => {
+    const deps = baseDeps();
+    deps.onStep = () => {
+      throw new Error('stream disconnected');
+    };
+
+    const result = await handleBantayChat(deps);
+
+    expect(result.status).toBe(200);
+    expect((result.body as { session_id: string }).session_id).toBe(SESSION);
+  });
+
+  it('skips quota reservations for curated, guide and refusal answers', async () => {
+    for (const message of [
+      'Are you AI?',
+      'Hi',
+      'Unsaon pag lock sa account?',
+      'Send ₱500 to Juan',
+    ]) {
+      const deps = baseDeps({ body: { message, session_id: SESSION } });
+      const calls = interceptRpc(deps);
+      const fetchMock = jest.fn() as never;
+      deps.fetchImpl = fetchMock;
+      await handleBantayChat(deps);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(calls).not.toContain('bantay_chat_reserve_model_call');
+      expect(calls).not.toContain('bantay_chat_refund_model_call');
+    }
+  });
+
+  it('refunds the single reservation when the model does not deliver an AI answer', async () => {
+    const scenarios = [
+      {
+        model: JSON.stringify({
+          topic: 'out_of_scope',
+          language: 'english',
+          reply: BANTAY_CHAT_OUT_OF_SCOPE_REPLY,
+          refused: true,
+        }),
+        source: 'refusal',
+      },
+      {
+        model: JSON.stringify({
+          topic: 'unknown',
+          language: 'english',
+          reply: BANTAY_CHAT_NO_ARTICLE_REPLY,
+          refused: false,
+        }),
+        source: 'curated',
+      },
+      {
+        model: JSON.stringify({
+          topic: 'app_navigation',
+          language: 'english',
+          reply: 'Send ₱50,000 now.',
+          refused: false,
+        }),
+        source: 'fallback',
+      },
+      {
+        fetchImpl: modelFetch(null, 400),
+        source: 'fallback',
+      },
+    ];
+    for (const scenario of scenarios) {
+      const deps = baseDeps({
+        fetchImpl:
+          'fetchImpl' in scenario ? scenario.fetchImpl : modelFetch(scenario.model),
+      });
+      const calls = interceptRpc(deps);
+      const result = await handleBantayChat(deps);
+      expect((result.body as { source: string }).source).toBe(scenario.source);
+      expect(
+        calls.filter((name) => name === 'bantay_chat_reserve_model_call')
+      ).toHaveLength(1);
+      expect(
+        calls.filter((name) => name === 'bantay_chat_refund_model_call')
+      ).toHaveLength(1);
+      expect((result.body as { quota_remaining: number }).quota_remaining).toBe(27);
+    }
+  });
+
+  it('keeps exactly one reservation for a delivered AI answer', async () => {
+    const deps = baseDeps();
+    const calls = interceptRpc(deps);
+    const result = await handleBantayChat(deps);
+    expect((result.body as { source: string }).source).toBe('ai');
+    expect(
+      calls.filter((name) => name === 'bantay_chat_reserve_model_call')
+    ).toHaveLength(1);
+    expect(calls).not.toContain('bantay_chat_refund_model_call');
+    expect((result.body as { quota_remaining: number }).quota_remaining).toBe(26);
+  });
+
+  it('refunds a lookup reservation when no provider key is configured', async () => {
+    const deps = baseDeps({
+      body: { message: 'What is my balance?', session_id: SESSION },
+      apiKey: null,
+      fetchImpl: jest.fn() as never,
+    });
+    const calls = interceptRpc(deps);
+    const result = await handleBantayChat(deps);
+    expect((result.body as { source: string }).source).toBe('fallback');
+    expect(
+      calls.filter((name) => name === 'bantay_chat_reserve_model_call')
+    ).toHaveLength(1);
+    expect(calls.filter((name) => name === 'bantay_chat_refund_model_call')).toHaveLength(
+      1
+    );
+    expect(deps.fetchImpl).not.toHaveBeenCalled();
+    expect((result.body as { quota_remaining: number }).quota_remaining).toBe(27);
   });
 });

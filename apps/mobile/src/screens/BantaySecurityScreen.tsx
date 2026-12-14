@@ -1,19 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ShieldCheck,
-  ShieldAlert,
-  AlertTriangle,
-  CheckCircle2,
   Lock,
-  Unlock,
   KeyRound,
+  ChevronDown,
   ChevronRight,
   AlertCircle,
   Info,
-  Smartphone,
   Sliders,
 } from 'lucide-react-native';
 import {
@@ -47,7 +43,13 @@ import {
   type SecuritySettings,
   type SecurityEvent,
 } from '../hooks/usePhase8Contracts';
-import { bantayTemplate, bantayEventTitle } from '../utils/bantayTemplates';
+import {
+  TIMELINE_PREVIEW_ROWS,
+  formatEventTime,
+  groupNeedsAttention,
+  groupSecurityEvents,
+  type SecurityTimelineGroup,
+} from '../utils/securityTimeline';
 import {
   PROTECTIVE_FREEZE_BODY,
   PROTECTIVE_FREEZE_TITLE,
@@ -65,9 +67,10 @@ import {
   Pressable,
   GroupedList,
   ListHairline,
-  Badge,
   groupedListStyles,
   LIST_ICON_SIZE,
+  LIST_DISC_SIZE,
+  SecurityTimelineRow,
   useToast as useComponentToast,
 } from '../components';
 import { StepUpSetupLink } from '../components/StepUpSetupLink';
@@ -79,16 +82,6 @@ const LIMIT_PRESETS = [10000, 50000, 100000, 500000];
 const MAX_AI_EXPLANATIONS_PER_LOAD = 5;
 
 type TwoStepState = 'on' | 'off' | 'unknown';
-
-function formatEventTime(isoString: string): string {
-  try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return '';
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  } catch {
-    return '';
-  }
-}
 
 function normalizeReturnedSettings(
   raw: unknown,
@@ -124,32 +117,6 @@ function normalizeReturnedSettings(
   };
 }
 
-function renderTimelineIcon(kind: string) {
-  switch (kind) {
-    case 'risky_payment_challenged':
-    case 'risky_payment_warning':
-      return <ShieldAlert size={LIST_ICON_SIZE} color={colors.orangeText} />;
-    case 'risky_payment_confirmed':
-      return <CheckCircle2 size={LIST_ICON_SIZE} color={colors.primary} />;
-    case 'new_device':
-      return <Smartphone size={LIST_ICON_SIZE} color={colors.blueText} />;
-    case 'signin_failures':
-    case 'code_failures':
-      return <Lock size={LIST_ICON_SIZE} color={colors.redText} />;
-    case 'password_changed':
-    case 'mfa_changed':
-      return <KeyRound size={LIST_ICON_SIZE} color={colors.blueText} />;
-    case 'limit_changed':
-      return <Sliders size={LIST_ICON_SIZE} color={colors.ink} />;
-    case 'account_locked':
-      return <Lock size={LIST_ICON_SIZE} color={colors.redText} />;
-    case 'account_unlocked':
-      return <Unlock size={LIST_ICON_SIZE} color={colors.primary} />;
-    default:
-      return <ShieldCheck size={LIST_ICON_SIZE} color={colors.primary} />;
-  }
-}
-
 export function BantaySecurityScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const toast = useComponentToast();
@@ -161,6 +128,8 @@ export function BantaySecurityScreen() {
 
   const [settings, setSettings] = useState<SecuritySettings | null>(null);
   const [timeline, setTimeline] = useState<SecurityEvent[]>([]);
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const [earlierExpanded, setEarlierExpanded] = useState(false);
   const [twoStep, setTwoStep] = useState<TwoStepState>('unknown');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -171,8 +140,10 @@ export function BantaySecurityScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [unlockActionLoading, setUnlockActionLoading] = useState(false);
+  const [markingAllReviewed, setMarkingAllReviewed] = useState(false);
 
   const loadSeqRef = useRef(0);
+  const markingAllReviewedRef = useRef(false);
   // Requested ids live for this screen session: a re-render or a fresh timeline
   // fetch must never re-request an event we already asked Bantay AI about.
   const requestedExplanationsRef = useRef<Set<string>>(new Set());
@@ -361,6 +332,7 @@ export function BantaySecurityScreen() {
         toast.show(phase8UserMessage(error), 'error');
       } else {
         toast.show(status === 'confirmed_me' ? 'Confirmed as you' : 'Reported activity');
+        setExpandedGroupId(null);
         await load();
       }
     } catch (err) {
@@ -380,6 +352,71 @@ export function BantaySecurityScreen() {
       },
     });
   };
+
+  /**
+   * Uses the existing per-event `confirmed_me` path — no new backend call.
+   * One busy state, sequential calls, one reload and one aggregate toast;
+   * individual results never toast or reload the screen.
+   */
+  const handleMarkAllReviewed = () => {
+    if (markingAllReviewedRef.current) return;
+    const eventIds = attentionGroups
+      .map((group) => group.openEvent?.id)
+      .filter((id): id is string => Boolean(id));
+    if (eventIds.length === 0) return;
+    showConfirmation({
+      title: 'Mark all as reviewed?',
+      message: `This confirms ${eventIds.length} ${
+        eventIds.length === 1 ? 'event' : 'events'
+      } as you. We’ll keep them in Earlier.`,
+      confirmLabel: 'Mark as reviewed',
+      cancelLabel: 'Cancel',
+      onConfirm: async () => {
+        if (markingAllReviewedRef.current) return;
+        markingAllReviewedRef.current = true;
+        setMarkingAllReviewed(true);
+        let succeeded = 0;
+        let failed = 0;
+        try {
+          for (const eventId of eventIds) {
+            try {
+              const { error } = await markEventRpc(eventId, 'confirmed_me');
+              if (error) failed += 1;
+              else succeeded += 1;
+            } catch {
+              failed += 1;
+            }
+          }
+          setExpandedGroupId(null);
+          await load();
+          toast.show(
+            failed > 0
+              ? `Marked ${succeeded} as reviewed. ${failed} could not be marked.`
+              : `Marked ${succeeded} as reviewed.`
+          );
+        } finally {
+          markingAllReviewedRef.current = false;
+          setMarkingAllReviewed(false);
+        }
+      },
+    });
+  };
+
+  const renderTimelineRows = (groups: SecurityTimelineGroup[]) =>
+    groups.map((group, index) => (
+      <React.Fragment key={group.id}>
+        {index > 0 ? <ListHairline /> : null}
+        <SecurityTimelineRow
+          group={group}
+          expanded={expandedGroupId === group.id}
+          onToggle={() =>
+            setExpandedGroupId((current) => (current === group.id ? null : group.id))
+          }
+          onConfirm={(eventId) => void handleMarkEvent(eventId, 'confirmed_me')}
+          onReport={handleReportNotMe}
+        />
+      </React.Fragment>
+    ));
 
   const startEditing = () => {
     setInputError(null);
@@ -474,6 +511,15 @@ export function BantaySecurityScreen() {
       : twoStep === 'off'
         ? 'Off · Recommended for security'
         : 'Loading…';
+
+  const timelineGroups = useMemo(() => groupSecurityEvents(timeline), [timeline]);
+  const attentionGroups = timelineGroups.filter(groupNeedsAttention);
+  const earlierGroups = timelineGroups.filter((group) => !groupNeedsAttention(group));
+  const attentionPreview = attentionGroups.slice(0, TIMELINE_PREVIEW_ROWS);
+  const earlierPreview = earlierGroups.slice(
+    0,
+    Math.max(0, TIMELINE_PREVIEW_ROWS - attentionPreview.length)
+  );
 
   const isLocked = Boolean(settings?.locked);
   const isProtective = isProtectiveFreeze(isLocked, timeline);
@@ -785,102 +831,110 @@ export function BantaySecurityScreen() {
             <Text variant="title" color={colors.ink} accessibilityRole="header">
               Security timeline
             </Text>
-            <Text variant="caption" color={colors.textMuted}>
-              Bantay AI can make mistakes. It can't move money.
-            </Text>
-            {timeline.length === 0 ? (
+            {timelineGroups.length === 0 ? (
               <EmptyState
                 scrollable={false}
                 title="No security events yet"
                 description="Security events and alerts will appear here."
               />
             ) : (
-              <GroupedList>
-                {timeline.map((event, index) => {
-                  const explanation =
-                    event.explanation || bantayTemplate(event.kind, event.facts);
-                  const explanationLabel =
-                    event.explanation_source === 'ai'
-                      ? 'Explained by Bantay AI'
-                      : 'Bantay';
-                  const title = bantayEventTitle(event.kind);
-                  const time = formatEventTime(event.created_at);
-
-                  return (
-                    <React.Fragment key={event.id}>
-                      {index > 0 ? <ListHairline /> : null}
-                      <View style={styles.timelineRow}>
-                        <View style={styles.timelineHeader}>
-                          <View
-                            style={[
-                              groupedListStyles.disc,
-                              event.severity === 'high'
-                                ? styles.highSeverityDisc
-                                : styles.headerDisc,
-                            ]}
-                          >
-                            {renderTimelineIcon(event.kind)}
-                          </View>
-                          {explanation ? (
-                            <Image
-                              source={MASCOT_BANTAY}
-                              style={styles.timelineAvatar}
-                              accessible={false}
-                              resizeMode="contain"
-                            />
-                          ) : null}
-                          <View style={styles.timelineText}>
-                            <Text variant="bodyStrong" color={colors.ink}>
-                              {title}
-                            </Text>
-                            <Text variant="caption" color={colors.textSecondary}>
-                              {explanation}
-                            </Text>
-                            <Text variant="caption" color={colors.textMuted}>
-                              {explanationLabel}
-                            </Text>
-                            {time ? (
-                              <Text variant="caption" color={colors.textMuted}>
-                                {time}
-                              </Text>
-                            ) : null}
-                          </View>
-                          {event.status === 'confirmed_me' ? (
-                            <Badge label="Confirmed" variant="neutral" />
-                          ) : event.status === 'reported_not_me' ? (
-                            <Badge label="Reported" variant="danger" />
-                          ) : null}
-                        </View>
-
-                        {event.status === 'open' ? (
-                          <View style={styles.eventActions}>
-                            <Button
-                              title="This was me"
-                              variant="secondary"
-                              onPress={() =>
-                                void handleMarkEvent(event.id, 'confirmed_me')
-                              }
-                              accessibilityLabel={`This was me, ${title}`}
-                              style={styles.eventBtn}
-                            />
-                            <Button
-                              title="Not me"
-                              variant="destructive"
-                              onPress={() => handleReportNotMe(event)}
-                              accessibilityLabel={`Not me, ${title}`}
-                              style={styles.eventBtn}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    </React.Fragment>
-                  );
-                })}
-              </GroupedList>
+              <>
+                {attentionPreview.length > 0 ? (
+                  <View style={styles.timelineSection}>
+                    <Text
+                      variant="label"
+                      color={colors.textSecondary}
+                      accessibilityRole="header"
+                    >
+                      Needs your attention
+                    </Text>
+                    <GroupedList>{renderTimelineRows(attentionPreview)}</GroupedList>
+                    {attentionGroups.length > 0 ? (
+                      <Pressable
+                        testID="mark-all-reviewed"
+                        onPress={handleMarkAllReviewed}
+                        disabled={markingAllReviewed}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          disabled: markingAllReviewed,
+                          busy: markingAllReviewed,
+                        }}
+                        accessibilityLabel={
+                          markingAllReviewed
+                            ? 'Marking as reviewed'
+                            : 'Mark all as reviewed'
+                        }
+                        style={styles.reviewAllButton}
+                      >
+                        <Text variant="caption" color={colors.primary}>
+                          {markingAllReviewed
+                            ? 'Marking as reviewed…'
+                            : 'Mark all as reviewed'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+                {earlierGroups.length > 0 ? (
+                  <View style={styles.timelineSection}>
+                    <Pressable
+                      onPress={() => setEarlierExpanded((current) => !current)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: earlierExpanded }}
+                      accessibilityLabel={`Earlier, ${earlierGroups.length} events, ${
+                        earlierExpanded ? 'Collapse' : 'Expand'
+                      }`}
+                      style={styles.sectionToggle}
+                    >
+                      <Text variant="label" color={colors.textSecondary}>
+                        Earlier
+                      </Text>
+                      <ChevronDown
+                        size={16}
+                        color={colors.textSecondary}
+                        style={
+                          earlierExpanded ? styles.chevronOpen : styles.chevronClosed
+                        }
+                      />
+                    </Pressable>
+                    {earlierExpanded && earlierPreview.length > 0 ? (
+                      <GroupedList>{renderTimelineRows(earlierPreview)}</GroupedList>
+                    ) : null}
+                  </View>
+                ) : null}
+                <Button
+                  title="See all activity"
+                  variant="secondary"
+                  onPress={() => navigation.navigate('SecurityActivity')}
+                  style={styles.seeAllButton}
+                />
+              </>
             )}
-            <Text variant="caption" color={colors.textMuted}>
-              Have a question? Ask Bantay.
-            </Text>
+            <GroupedList>
+              <Pressable
+                onPress={() => navigation.navigate('BantayChat')}
+                feedbackType="highlight"
+                accessibilityRole="button"
+                accessibilityLabel="Ask Bantay, Questions about your security"
+                style={groupedListStyles.row}
+              >
+                <Image
+                  source={MASCOT_BANTAY}
+                  style={styles.askAvatar}
+                  accessible={false}
+                  resizeMode="contain"
+                />
+                <View style={styles.rowText}>
+                  <Text variant="bodyStrong" color={colors.ink}>
+                    Ask Bantay
+                  </Text>
+                  <Text variant="caption" color={colors.textSecondary}>
+                    Questions about your security
+                  </Text>
+                </View>
+                <ChevronRight size={LIST_ICON_SIZE} color={colors.textMuted} />
+              </Pressable>
+            </GroupedList>
           </View>
 
           {/* Protections Status Links */}
@@ -889,6 +943,27 @@ export function BantaySecurityScreen() {
               Protections
             </Text>
             <GroupedList>
+              <Pressable
+                onPress={() => navigation.navigate('BantayProtect')}
+                feedbackType="highlight"
+                accessibilityRole="button"
+                accessibilityLabel="How Bantay protects you, A short guide to the checks Bantay uses."
+                testID="bantay-protect-entry"
+                style={groupedListStyles.row}
+              >
+                <View style={[groupedListStyles.disc, styles.headerDisc]}>
+                  <Info size={LIST_ICON_SIZE} color={colors.primary} />
+                </View>
+                <View style={styles.rowText}>
+                  <Text variant="bodyStrong" color={colors.ink}>
+                    How Bantay protects you
+                  </Text>
+                  <Text variant="caption" color={colors.textSecondary}>
+                    A short guide to the checks Bantay uses.
+                  </Text>
+                </View>
+                <ChevronRight size={LIST_ICON_SIZE} color={colors.textMuted} />
+              </Pressable>
               <Pressable
                 onPress={() => navigation.navigate('TwoStepSetup')}
                 feedbackType="highlight"
@@ -1014,9 +1089,6 @@ const styles = StyleSheet.create({
   lockedDisc: {
     backgroundColor: colors.tintRed,
   },
-  highSeverityDisc: {
-    backgroundColor: colors.tintOrange,
-  },
   headerText: {
     flex: 1,
     gap: spacing.xs,
@@ -1082,30 +1154,32 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
   },
-  timelineRow: {
-    padding: spacing.base,
+  timelineSection: {
     gap: spacing.sm,
   },
-  timelineHeader: {
+  sectionToggle: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
   },
-  timelineAvatar: {
-    width: 24,
-    height: 24,
+  chevronClosed: {
+    transform: [{ rotate: '-90deg' }],
   },
-  timelineText: {
-    flex: 1,
-    gap: spacing.xs,
+  chevronOpen: {
+    transform: [{ rotate: '0deg' }],
   },
-  eventActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingTop: spacing.xs,
-    paddingLeft: LIST_ICON_SIZE + spacing.md,
+  seeAllButton: {
+    marginTop: spacing.xs,
   },
-  eventBtn: {
-    minHeight: 36,
+  reviewAllButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  askAvatar: {
+    width: LIST_DISC_SIZE,
+    height: LIST_DISC_SIZE,
+    borderRadius: radius.pill,
   },
 });

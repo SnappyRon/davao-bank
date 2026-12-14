@@ -1,5 +1,11 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  ScrollView,
+  StyleSheet,
+  View,
+  findNodeHandle,
+} from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AlertCircle, Wallet } from 'lucide-react-native';
@@ -40,7 +46,7 @@ import {
 } from '../components';
 
 const TEXT_MAX_SCALE = 1.4;
-const BILLER_NAME = 'Davao Bank Card (simulation)';
+const BILLER_NAME = 'Davao Bank Card';
 
 type Step = 'entry' | 'result';
 
@@ -68,6 +74,7 @@ export function CardStatementScreen() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CardPaymentResult | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const errorRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.account_id === selectedAccountId) ?? null,
@@ -178,6 +185,18 @@ export function CardStatementScreen() {
     statement.amount_due_cents,
   ]);
 
+  // A-06: payment errors are announced and take accessibility focus.
+  useEffect(() => {
+    const node = errorRef.current ? findNodeHandle(errorRef.current) : null;
+    if (
+      error &&
+      node != null &&
+      typeof AccessibilityInfo.setAccessibilityFocus === 'function'
+    ) {
+      AccessibilityInfo.setAccessibilityFocus(node);
+    }
+  }, [error]);
+
   const hiddenAmount = (cents: number) =>
     hideBalance ? '—' : formatCentavosToPHP(cents);
 
@@ -186,7 +205,7 @@ export function CardStatementScreen() {
       <FeatureScreen title="Card statement">
         <ServiceResult
           title="Card payment complete"
-          subtitle="Your simulated card statement was paid."
+          subtitle="Your card statement is paid."
           details={[
             { label: 'Paid', value: formatCentavosToPHP(result.amountCents) },
             { label: 'Paid to', value: BILLER_NAME },
@@ -229,9 +248,13 @@ export function CardStatementScreen() {
 
         {error ? (
           <View
+            ref={errorRef}
             testID="card-payment-error"
             style={styles.errorBox}
+            accessible
             accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={`Error: ${error}`}
           >
             <AlertCircle size={18} color={colors.redText} />
             <Text
@@ -246,7 +269,14 @@ export function CardStatementScreen() {
         ) : null}
 
         {accountError ? (
-          <View style={styles.errorBox} accessibilityRole="alert">
+          <View
+            testID="card-account-error"
+            style={styles.errorBox}
+            accessible
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={`Error: ${accountError}`}
+          >
             <Text variant="body" color={colors.redText}>
               {accountError}
             </Text>
@@ -289,18 +319,19 @@ export function CardStatementScreen() {
               statement.amount_due_cents / 100,
             ]}
             availableBalanceCentavos={selectedAccount?.balance}
-            helperText="Pay the minimum or the full amount due. No interest is charged in this simulation."
+            helperText="Pay the minimum or the full amount due."
           />
           {statement.amount_due_cents <= 0 ? (
             <EmptyState
               title="Nothing to pay"
-              description="This simulated statement is already paid."
+              description="This statement is already paid."
             />
           ) : (
             <>
               <ReviewCard
                 eyebrow="You're paying"
                 amountCentavos={amountValid ? amountCents : 0}
+                amountLabel={amountValid ? undefined : '—'}
                 rows={[
                   { label: 'To', value: BILLER_NAME },
                   {
@@ -316,12 +347,13 @@ export function CardStatementScreen() {
                 ]}
               />
               <Button
-                title={`Pay ${formatCentavosToPHP(amountValid ? amountCents : 0)}`}
+                title={amountValid ? `Pay ${formatCentavosToPHP(amountCents)}` : 'Pay'}
                 onPress={() => void handlePay()}
                 disabled={
                   !amountValid || accountsLoading || accounts.length === 0 || busy
                 }
                 loading={busy}
+                maxFontSizeMultiplier={TEXT_MAX_SCALE}
               />
             </>
           )}
@@ -391,6 +423,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   accountText: {
-    gap: 2,
+    gap: spacing.xs,
   },
 });

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { useInFlightGuard } from '../hooks/useInFlightGuard';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
 import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
@@ -46,8 +47,9 @@ export function CashOutScreen() {
   const { hideBalance, confirmBiometricPayment } = useSettings();
 
   const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
   const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
-    !freeze.loading && !freeze.protective
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
   );
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [amountStr, setAmountStr] = useState('');
@@ -173,12 +175,14 @@ export function CashOutScreen() {
     : (['input', 'review'] as const);
   const stepIndex = (inputSteps as readonly string[]).indexOf(step);
 
-  if (freeze.protective) {
+  if (incident.active || freeze.protective) {
     return (
       <FeatureScreen title="Cash out">
         <FrozenMoneyGate
           freeze={freeze}
+          bankIncidentActive={incident.active}
           onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
         />
       </FeatureScreen>
     );

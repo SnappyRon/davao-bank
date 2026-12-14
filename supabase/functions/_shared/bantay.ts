@@ -31,10 +31,16 @@ export {
 } from '../../../packages/shared/src/bantay/chatContext.ts';
 export {
   BANTAY_CHAT_ARTICLES,
+  chatArticleDetail,
   chatArticleText,
   createChatArticleCache,
   findChatArticle,
 } from '../../../packages/shared/src/bantay/chatHelp.ts';
+export {
+  BANTAY_CHAT_LOOKUPS,
+  BANTAY_CHAT_LOOKUP_STEPS,
+  classifyChatLookup,
+} from '../../../packages/shared/src/bantay/chatLookups.ts';
 export {
   checkChatMessage,
   checkChatSessionId,
@@ -45,10 +51,19 @@ export {
 export {
   handleBantayChat,
   type BantayChatDeps,
+  type BantayChatDiagnosticCode,
   type BantayChatResult,
   type ChatCallerClient,
   type ChatServiceClient,
 } from '../../../packages/shared/src/bantay/chatService.ts';
+export {
+  BANTAY_CHAT_STEPS,
+  formatBantayChatSSE,
+  isBantayChatStep,
+  type BantayChatStep,
+  type BantayChatStepData,
+  type BantayChatStreamEvent,
+} from '../../../packages/shared/src/bantay/chatStream.ts';
 export {
   isFaithfulToArticle,
   parseChatModelOutput,

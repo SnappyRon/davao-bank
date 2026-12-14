@@ -3,6 +3,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
 import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
 import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 import { StepUpSetupLink } from '../components/StepUpSetupLink';
@@ -64,8 +65,9 @@ export function PayBillsScreen() {
   }
   const onClose = () => navigation.goBack();
   const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
   const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
-    !freeze.loading && !freeze.protective
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
   );
   const { showConfirmation, confirmSheet } = useConfirmSheet();
   const toast = useToast();
@@ -144,11 +146,11 @@ export function PayBillsScreen() {
   }, []);
 
   useEffect(() => {
-    if (freeze.protective) return;
+    if (incident.loading || incident.active || freeze.protective) return;
     loadBillers();
     void loadSavedBillers();
     resetForm();
-  }, [freeze.protective, loadSavedBillers]);
+  }, [incident.loading, incident.active, freeze.protective, loadSavedBillers]);
 
   useEffect(() => {
     if (
@@ -441,12 +443,14 @@ export function PayBillsScreen() {
   const accountsReady =
     firstStepDecided && !accountsLoading && !accountError && accounts.length > 0;
 
-  if (freeze.protective) {
+  if (incident.active || freeze.protective) {
     return (
       <FeatureScreen title="Pay bills">
         <FrozenMoneyGate
           freeze={freeze}
+          bankIncidentActive={incident.active}
           onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
         />
       </FeatureScreen>
     );
