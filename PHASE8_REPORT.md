@@ -1112,6 +1112,7 @@ One intermediate run of the first test draft reported `684 passed, 3 failed`: an
 - NOT VERIFIED — hosted application of the amended migration, live RLS, live money suites, Playwright, Maestro, device/VoiceOver and real aal2 staff toggle sessions: no hosted write or live run was made.
 - NOT VERIFIED — mobile/admin UI for the incident banner, staff toggle screens, Inbox titles and Realtime reaction: this fix is backend migration plus its PGlite test.
 - NOT VERIFIED — no push and no PR. Owner/captain reviews and merges; route this commit back to Backend QA.
+
 ## Phase 8 · Fix — chat composer above the keyboard
 
 Commit: `Phase 8 · Fix — chat composer above the keyboard` (this commit).
@@ -1182,6 +1183,7 @@ The 74 lint warnings are the repository's pre-existing `@typescript-eslint/no-ex
 - NOT VERIFIED — live incident start/end, admin aal2 toggle, hosted `BANK_PAUSED` enforcement and Realtime notifications.
 - NOT VERIFIED — device, VoiceOver, Dynamic Type at 360/402/440 pt, Maestro and Playwright.
 - NOT VERIFIED — native-speaker review of Filipino/Cebuano copy; UI/UX + Security reviewer sign-off.
+
 ## Phase 8 · Fix — chat a11y grouping test
 
 Commit: `Phase 8 · Fix — chat a11y grouping test` (this commit).
