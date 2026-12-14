@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import { Info, AlertCircle } from 'lucide-react-native';
+import { useRoute, type RouteProp } from '@react-navigation/native';
 import {
   colors,
   radius,
+  size,
   spacing,
   toUserMessage,
   type FXRate,
@@ -12,12 +14,19 @@ import {
   filterRatesByPeriod,
   calculateFXSummary,
   getVoiceOverSummary,
+  isFxRateStale,
 } from '@davao-bank/shared';
+import type { RootStackParamList } from '../../App';
 import { Text } from '../components/Text';
 import { Card } from '../components/Card';
 import { FeatureScreen } from '../components/FeatureScreen';
+import { EmptyState } from '../components/EmptyState';
+import { Pressable } from '../components/Pressable';
 import { Button } from '../components/Button';
+import { Sheet } from '../components/Sheet';
 import { supabase } from '../lib/supabase';
+import { reportNetworkResult } from '../lib/networkStatus';
+import { MASCOT_ERROR } from '../assets/illustrations';
 import {
   FXRatesChart,
   CHART_WIDTH,
@@ -27,8 +36,33 @@ import {
 } from './fx/FXRatesChart';
 import { FXRatesHistory } from './fx/FXRatesHistory';
 import { FXRatesHero, PAIR_OPTIONS } from './fx/FXRatesHero';
+import { FXConverter, type FXConverterRef } from './fx/FXConverter';
+
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatFriendlyUpdatedDate(isoDate: string | null): string {
+  if (!isoDate) return 'recently';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, , month, day] = match;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${Number(day)}`;
+}
 
 export function FXRatesScreen() {
+  const route = useRoute<RouteProp<RootStackParamList, 'FXRates'>>();
   const [selectedPair, setSelectedPair] = useState<FXPair>('USD/PHP');
   const [selectedPeriod, setSelectedPeriod] = useState<FXPeriod>('1M');
   const [allRates, setAllRates] = useState<FXRate[]>([]);
@@ -36,6 +70,18 @@ export function FXRatesScreen() {
   const [isCachedData, setIsCachedData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false);
+
+  const converterRef = useRef<FXConverterRef>(null);
+  const scrollViewRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (route.params?.mode === 'convert') {
+      setTimeout(() => {
+        converterRef.current?.focus();
+      }, 0);
+    }
+  }, [route.params?.mode]);
 
   const requestIdRef = useRef(0);
 
@@ -55,6 +101,7 @@ export function FXRatesScreen() {
         .eq('quote', 'PHP')
         .order('rate_date', { ascending: true });
 
+      reportNetworkResult(error);
       if (requestIdRef.current !== currentRequestId) return;
 
       if (error) {
@@ -72,6 +119,7 @@ export function FXRatesScreen() {
         setLoadError(null);
       }
     } catch (err: unknown) {
+      reportNetworkResult(err);
       if (requestIdRef.current !== currentRequestId) return;
       console.warn('Error fetching FX rates:', err);
       setAllRates([]);
@@ -145,40 +193,38 @@ export function FXRatesScreen() {
         ? chartData.points[chartData.points.length - 1]
         : null;
 
+  const updatedLabel = formatFriendlyUpdatedDate(summary?.rateDate ?? null);
+
   return (
     <FeatureScreen
       title="FX reference rates"
       contentContainerStyle={styles.scrollContent}
+      scrollViewRef={scrollViewRef}
     >
-      {/* Disclaimer Banner (§E.2) */}
-      <Card variant="default" style={styles.disclaimerCard}>
-        <View style={styles.disclaimerRow}>
-          <Info size={18} color={colors.primary} style={styles.disclaimerIcon} />
-          <View style={styles.disclaimerContent}>
-            <Text variant="bodyStrong" color={colors.ink}>
-              Reference rate — not a Davao Bank rate.
-            </Text>
-            <Text
-              variant="caption"
-              color={colors.textSecondary}
-              style={styles.disclaimerSubtext}
-            >
-              Indicative reference rates only. Davao Bank does not offer foreign exchange
-              trading or currency conversion.
-            </Text>
-            <Text
-              variant="caption"
-              color={colors.textMuted}
-              style={styles.disclaimerSource}
-            >
-              Source: ECB reference rates via Frankfurter · updated{' '}
-              {summary?.rateDate || 'daily on business days'}
-            </Text>
-          </View>
-        </View>
-      </Card>
+      <View style={styles.subtitleRow}>
+        <Text variant="caption" color={colors.textMuted} style={styles.subtitleText}>
+          ECB reference rate · updated {updatedLabel}
+        </Text>
+        <Pressable
+          onPress={() => setDisclaimerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="About reference rates"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={styles.infoButton}
+        >
+          <Info size={18} color={colors.textMuted} />
+        </Pressable>
+      </View>
 
-      {/* Cached Data Warning if offline/error and cached data displayed */}
+      <FXConverter
+        ref={converterRef}
+        pair={selectedPair}
+        rate={summary?.latestRate ?? null}
+        rateDate={summary?.rateDate ?? null}
+        stale={summary?.rateDate ? isFxRateStale(summary.rateDate) : false}
+        loading={loading}
+      />
+
       {isCachedData && allRates.length > 0 && (
         <View style={styles.cachedNotice}>
           <AlertCircle size={16} color={colors.orangeText} />
@@ -186,78 +232,108 @@ export function FXRatesScreen() {
             variant="caption"
             color={colors.orangeText}
             style={styles.cachedNoticeText}
+            maxFontSizeMultiplier={1.4}
           >
-            Live updates unavailable. Displaying last cached ECB reference rates.
+            Live updates unavailable. Showing the latest saved rates.
           </Text>
         </View>
       )}
 
-      {/* Error state with Try again button */}
-      {loadError ? (
-        <View style={styles.errorContainer}>
-          <View style={styles.errorRow}>
-            <AlertCircle size={16} color={colors.redText} />
+      {loadError && !loading && allRates.length === 0 ? (
+        <EmptyState
+          title="Reference rates unavailable"
+          description={loadError}
+          descriptionAccessibilityRole="alert"
+          illustration={MASCOT_ERROR}
+          illustrationTestID="fx-error-mascot"
+          actionTitle="Try again"
+          onAction={() => void loadFXRates()}
+          scrollable={false}
+        />
+      ) : (
+        <>
+          {loadError ? (
+            <View style={styles.errorContainer}>
+              <View style={styles.errorRow}>
+                <AlertCircle size={16} color={colors.redText} />
+                <Text
+                  variant="caption"
+                  color={colors.redText}
+                  accessibilityRole="alert"
+                  style={styles.errorText}
+                  maxFontSizeMultiplier={1.4}
+                >
+                  {loadError}
+                </Text>
+              </View>
+              <Button
+                title="Try again"
+                variant="secondary"
+                onPress={() => void loadFXRates()}
+              />
+            </View>
+          ) : null}
+
+          <FXRatesHero
+            selectedPair={selectedPair}
+            selectedPeriod={selectedPeriod}
+            onSelectPair={(pair) => {
+              setSelectedPair(pair);
+              setScrubIndex(null);
+            }}
+            onSelectPeriod={(period) => {
+              setSelectedPeriod(period);
+              setScrubIndex(null);
+            }}
+            loading={loading}
+            summary={summary}
+            activePoint={activePoint}
+            baseCurrency={currentPairMeta.base}
+            pairLabel={currentPairMeta.label}
+          />
+
+          <FXRatesChart
+            loading={loading}
+            chartData={chartData}
+            activePoint={activePoint}
+            baseCurrency={currentPairMeta.base}
+            voiceOverSummary={voiceOverSummary}
+            onScrub={setScrubIndex}
+          />
+
+          <View style={styles.calendarNoticeRow}>
+            <Info size={14} color={colors.textMuted} />
             <Text
               variant="caption"
-              color={colors.redText}
-              accessibilityRole="alert"
-              style={styles.errorText}
+              color={colors.textMuted}
+              style={styles.calendarNoticeText}
             >
-              {loadError}
+              Weekends and bank holidays are skipped by the ECB. Gaps between business
+              days are normal.
             </Text>
           </View>
-          <Button
-            title="Try again"
-            variant="secondary"
-            onPress={() => void loadFXRates()}
-          />
-        </View>
-      ) : null}
 
-      {/* Pair Selector, Hero Rate Display, Period Selector */}
-      <FXRatesHero
-        selectedPair={selectedPair}
-        selectedPeriod={selectedPeriod}
-        onSelectPair={(pair) => {
-          setSelectedPair(pair);
-          setScrubIndex(null);
-        }}
-        onSelectPeriod={(period) => {
-          setSelectedPeriod(period);
-          setScrubIndex(null);
-        }}
-        loading={loading}
-        summary={summary}
-        activePoint={activePoint}
-        baseCurrency={currentPairMeta.base}
-        pairLabel={currentPairMeta.label}
-      />
+          <FXRatesHistory rates={periodRates} baseCurrency={currentPairMeta.base} />
+        </>
+      )}
 
-      {/* SVG Line Chart Container */}
-      <FXRatesChart
-        loading={loading}
-        chartData={chartData}
-        activePoint={activePoint}
-        baseCurrency={currentPairMeta.base}
-        voiceOverSummary={voiceOverSummary}
-        onScrub={setScrubIndex}
-      />
-
-      {/* Holiday and weekend note (§E.2) */}
-      <View style={styles.calendarNoticeRow}>
-        <Info size={14} color={colors.textMuted} />
-        <Text
-          variant="caption"
-          color={colors.textMuted}
-          style={styles.calendarNoticeText}
-        >
-          Weekends and bank holidays are skipped by the ECB. Gaps between business days
-          are normal.
+      <Sheet
+        visible={disclaimerOpen}
+        onClose={() => setDisclaimerOpen(false)}
+        title="About reference rates"
+      >
+        <Text variant="body" color={colors.textSecondary}>
+          These are indicative reference rates from the European Central Bank, shown for
+          planning only. They are not a Davao Bank rate.
         </Text>
-      </View>
-
-      {/* Recent Daily Rates Table */}
-      <FXRatesHistory rates={periodRates} baseCurrency={currentPairMeta.base} />
+        <Text variant="body" color={colors.textSecondary} style={styles.sheetParagraph}>
+          Davao Bank does not offer foreign exchange trading or currency conversion. The
+          amounts you see here are estimates based on published reference rates.
+        </Text>
+        <Text variant="caption" color={colors.textMuted} style={styles.sheetParagraph}>
+          Source: ECB reference rates via Frankfurter, updated daily on business days.
+        </Text>
+      </Sheet>
     </FeatureScreen>
   );
 }
@@ -265,28 +341,22 @@ export function FXRatesScreen() {
 const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing['4xl'],
+    paddingTop: spacing.sm,
   },
-  disclaimerCard: {
-    backgroundColor: colors.surfaceSubtle,
-    borderColor: colors.border,
-    marginBottom: spacing.md,
-  },
-  disclaimerRow: {
+  subtitleRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
   },
-  disclaimerIcon: {
-    marginTop: spacing.xs,
+  subtitleText: {
+    flexShrink: 1,
   },
-  disclaimerContent: {
-    flex: 1,
-    marginLeft: spacing.sm,
-  },
-  disclaimerSubtext: {
-    marginTop: spacing.xs,
-  },
-  disclaimerSource: {
-    marginTop: spacing.xs,
+  infoButton: {
+    marginLeft: spacing.xs,
+    minWidth: size.touch,
+    minHeight: size.touch,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cachedNotice: {
     flexDirection: 'row',
@@ -324,5 +394,8 @@ const styles = StyleSheet.create({
   calendarNoticeText: {
     marginLeft: spacing.xs,
     flex: 1,
+  },
+  sheetParagraph: {
+    marginTop: spacing.sm,
   },
 });

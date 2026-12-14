@@ -50,6 +50,7 @@ interface HomeBalanceCardProps {
   onOpenAccountPicker: () => void;
   onToggleHideBalance: () => void;
   onRetry: () => void;
+  onPressCard?: () => void;
 }
 
 export function HomeBalanceCard({
@@ -61,6 +62,7 @@ export function HomeBalanceCard({
   onOpenAccountPicker,
   onToggleHideBalance,
   onRetry,
+  onPressCard,
 }: HomeBalanceCardProps) {
   const { width } = useWindowDimensions();
   const amountVariant = width >= DISPLAY_AMOUNT_MIN_WIDTH ? 'display' : 'amount';
@@ -115,7 +117,12 @@ export function HomeBalanceCard({
   );
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      style={styles.card}
+      onPress={onPressCard}
+      accessibilityRole="button"
+      accessibilityLabel="Available balance, see My accounts"
+    >
       <View style={styles.headerRow}>
         {hasMultipleAccounts ? (
           <Pressable
@@ -164,24 +171,30 @@ export function HomeBalanceCard({
           </Text>
         )}
         {hasMultipleAccounts ? (
+          // One Text run keeps the label and amount on the same baseline; the
+          // inline amount keeps its own 1-line/capped style and wraps below the
+          // label when the total is too wide.
           <Text
             variant="label"
             color={colors.primaryTint}
             maxFontSizeMultiplier={AMOUNT_MAX_FONT_SCALE}
             accessibilityLabel={hideBalance ? 'All accounts, amount hidden' : undefined}
+            testID="all-accounts-line"
           >
             All accounts{' '}
             <AmountText
+              inline
               amountCentavos={totalBalance}
               hidden={hideBalance}
               variant="label"
               color={colors.primaryTint}
               showSign={false}
+              maxFontSizeMultiplier={AMOUNT_MAX_FONT_SCALE}
             />
           </Text>
         ) : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 

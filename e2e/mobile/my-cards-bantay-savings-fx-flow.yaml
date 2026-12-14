@@ -1,0 +1,83 @@
+appId: host.exp.Exponent
+---
+# Davao Bank Mobile E2E — My cards, Bantay chat, Savings goals, FX converter (Phase 9)
+# Status: NOT VERIFIED in CI — requires a live Expo Go / simulator session and
+# E2E_PASSWORD (and E2E_TOTP_CODE for step-up flows).
+#
+
+- launchApp
+
+# =============================================================================
+# 1. My cards — open card, Show details prompts for password
+# =============================================================================
+# Navigate to My cards screen from Home (More services hub)
+- tapOn: 'More services'
+- assertVisible: 'More services'
+- assertVisible: 'Cards & credit'
+- tapOn: 'Cards & credit'
+- assertVisible: 'My cards'
+- tapOn: 'Open card'
+- assertVisible: 'Card details'
+# Show details prompts for password (step-up)
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- assertVisible: 'Card details shown'
+
+# =============================================================================
+# 2. Bantay chat — welcome → ask a suggested question
+# =============================================================================
+# Navigate to Bantay chat from More services hub
+- tapOn: 'More services'
+- assertVisible: 'More services'
+- assertVisible: 'Bantay chat'
+- tapOn: 'Bantay chat'
+- assertVisible: 'Welcome to Bantay'
+# Select a suggested question
+- tapOn: 'Suggested question 1'
+- assertVisible: 'You asked'
+- tapOn: 'Send question'
+- assertVisible: 'Message sent'
+
+# =============================================================================
+# 3. Savings goals — create goal
+# =============================================================================
+# Navigate to Savings goals from More services hub
+- tapOn: 'More services'
+- assertVisible: 'More services'
+- assertVisible: 'Savings goals'
+- tapOn: 'Savings goals'
+- assertVisible: 'Create new goal'
+- tapOn: 'Goal type: Emergency fund'
+- tapOn: 'Target amount'
+- inputText: '10000'
+- tapOn: 'Continue'
+- tapOn: '₱500 preset'
+- tapOn: 'Create goal'
+- assertVisible: 'Goal created'
+- assertVisible: 'Emergency fund • ₱10,000.00'
+
+# =============================================================================
+# 4. FX converter — enter amount
+# =============================================================================
+# Navigate to FX converter from More services hub
+- tapOn: 'More services'
+- assertVisible: 'More services'
+- assertVisible: 'FX converter'
+- tapOn: 'FX converter'
+- assertVisible: 'Enter amount'
+- tapOn: '1000'
+- tapOn: 'Convert PHP to USD'
+- assertVisible: 'Conversion result'
+- assertVisible: "₱1000.00 = $17.50 (approximate)"
+- tapOn: 'Done'
+- tapOn: 'Back'
+- assertVisible: 'More services'
+
+# =============================================================================
+# End of flow
+# =============================================================================

@@ -16,18 +16,38 @@ import {
 import type { RootStackParamList } from '../../App';
 import type { AccountBalance } from '@davao-bank/shared';
 
+const mockToastShow = jest.fn();
 const mockGoBack = jest.fn();
 const mockReplace = jest.fn();
+const mockNavigate = jest.fn();
+let mockFreeze = {
+  locked: false,
+  protective: false,
+  unlockAfter: null as string | null,
+  loading: false,
+  refresh: jest.fn(async () => undefined),
+};
+jest.mock('../hooks/useProtectiveFreeze', () => ({
+  useProtectiveFreeze: () => mockFreeze,
+}));
 let mockRouteParams: RootStackParamList['Transfer'] = {
   recipientAccount: '1099999999',
   amountCentavos: 50000,
   note: 'Lunch split',
 };
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ goBack: mockGoBack, replace: mockReplace }),
+  useNavigation: () => ({
+    goBack: mockGoBack,
+    replace: mockReplace,
+    navigate: mockNavigate,
+  }),
   useRoute: () => ({ params: mockRouteParams }),
   useIsFocused: () => true,
   usePreventRemove: jest.fn(),
+}));
+jest.mock('../components/Toast', () => ({
+  ...jest.requireActual('../components/Toast'),
+  useToast: () => ({ show: mockToastShow, dismiss: jest.fn() }),
 }));
 jest.mock('expo-blur', () => ({ BlurView: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -108,6 +128,28 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFreeze = {
+      locked: false,
+      protective: false,
+      unlockAfter: null,
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+    };
+    jest.mocked(executeTransfer).mockClear();
+    jest.mocked(executeTransfer).mockResolvedValue({
+      data: {
+        id: 'tx-mock-12345678',
+        transaction_id: 'tx-mock-12345678',
+        type: 'transfer',
+        status: 'completed',
+        amount: 50000,
+        reference: 'Mobile Transfer',
+        idempotency_key: 'tx-mock-12345678',
+        created_at: '2026-11-25T10:00:00Z',
+        idempotent_replay: false,
+      },
+      error: null,
+    });
     mockHideBalance = false;
     mockConfirmBiometricPayment.mockResolvedValue({ success: true });
     mockRouteParams = {
@@ -317,6 +359,92 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
     expect(screen.queryByText('Checking status…')).toBeNull();
   });
 
+  it('shows "Done" when transfer is uncertain and closes sheet with Activity toast', async () => {
+    jest.mocked(executeTransfer).mockClear();
+    mockGoBack.mockClear();
+    mockToastShow.mockClear();
+
+    const dropped = { data: null, error: 'TypeError: Network request failed' };
+    jest
+      .mocked(executeTransfer)
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce(dropped);
+
+    await render(<TransferScreen />);
+    await chooseSource();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Send ₱500.00' }));
+
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(
+            'Status is not confirmed. Reconnect and authorize again to check the same transfer. Do not start a new transfer.'
+          )
+        ).toBeTruthy(),
+      { timeout: 5000 }
+    );
+
+    const doneBtn = screen.getByRole('button', { name: 'Done' });
+    expect(doneBtn).toBeTruthy();
+
+    await fireEvent.press(doneBtn);
+    expect(mockGoBack).toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith(
+      'Check Activity to confirm your transfer status',
+      'info'
+    );
+  });
+
+  it('shows "Check status" when transfer is uncertain and reuses the same key', async () => {
+    jest.mocked(executeTransfer).mockClear();
+
+    const dropped = { data: null, error: 'TypeError: Network request failed' };
+    jest
+      .mocked(executeTransfer)
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce({
+        data: {
+          id: 'tx-recovered-1234',
+          transaction_id: 'tx-recovered-1234',
+          type: 'transfer',
+          status: 'completed',
+          amount: 50000,
+          reference: 'Mobile Transfer',
+          idempotency_key: 'tx-recovered-1234',
+          created_at: '2026-11-25T10:00:00Z',
+          idempotent_replay: false,
+        },
+        error: null,
+      });
+
+    await render(<TransferScreen />);
+    await chooseSource();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Send ₱500.00' }));
+
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(
+            'Status is not confirmed. Reconnect and authorize again to check the same transfer. Do not start a new transfer.'
+          )
+        ).toBeTruthy(),
+      { timeout: 5000 }
+    );
+
+    const initialKey = jest.mocked(executeTransfer).mock.calls[0][1].idempotency_key;
+    const checkStatusBtn = screen.getByRole('button', { name: 'Check status' });
+    expect(checkStatusBtn).toBeTruthy();
+
+    await fireEvent.press(checkStatusBtn);
+    expect(await screen.findByText('Transfer sent')).toBeTruthy();
+
+    const calls = jest.mocked(executeTransfer).mock.calls;
+    expect(calls[calls.length - 1][1].idempotency_key).toBe(initialKey);
+  });
+
   // ---- Stage 7B.4: one sequence for every money flow ----
 
   it('shows the standard Review card: no sign, rows, fee and footnote', async () => {
@@ -396,7 +524,7 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
     await render(<TransferScreen />);
     expect(await screen.findByText('Step 1 of 4')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: /^Checking •• 4321/ }));
-    await fireEvent.press(screen.getByRole('button', { name: 'New account' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Other account' }));
     await fireEvent.changeText(
       screen.getByPlaceholderText('e.g. 1020441785'),
       '1099999999'
@@ -456,7 +584,19 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
     mockRouteParams = undefined;
     await render(<TransferScreen />);
     await chooseSource();
-    await fireEvent.press(screen.getByRole('button', { name: 'New account' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Saved' }));
+    expect(
+      screen.getByText(
+        'No saved recipients yet. Enter their account number to send money.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enter an account number' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Other account' }));
+    expect(
+      screen.getByText(
+        "Send to any Davao Bank account. Transfers to other banks aren't available in this demo."
+      )
+    ).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText('Please enter or select an account number')).toBeTruthy();
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. 1020441785'), '1');
@@ -523,13 +663,18 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
       .mockResolvedValue({ data: [initialAccounts[0]], error: null });
     mockRouteParams = { recipientAccount: '1099999999' };
     const { supabase } = jest.requireMock('../lib/supabase');
-    jest.mocked(supabase.rpc).mockResolvedValueOnce({
-      data: {
-        id: '8f043910-1234-4567-8901-123456789012',
-        amount: 12345,
-        next_run_date: '2026-11-10',
-      },
-      error: null,
+    jest.mocked(supabase.rpc).mockImplementation((fn: string) => {
+      if (fn === 'create_scheduled_transfer_to_number') {
+        return Promise.resolve({
+          data: {
+            id: '8f043910-1234-4567-8901-123456789012',
+            amount: 12345,
+            next_run_date: '2026-11-10',
+          },
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
     });
     await render(<TransferScreen />);
     await screen.findByText('Step 2 of 3');
@@ -590,5 +735,19 @@ describe('TransferScreen - F1 State & Receipt Guarantees', () => {
     });
     expect(mockConfirmBiometricPayment).toHaveBeenCalledTimes(1);
     expect(executeTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the frozen gate before any account read or money RPC', async () => {
+    mockFreeze = { ...mockFreeze, locked: true, protective: true };
+
+    await render(<TransferScreen />);
+    expect(await screen.findByTestId('frozen-money-gate')).toBeTruthy();
+    expect(screen.getByText('Bantay froze your account')).toBeTruthy();
+    expect(screen.queryByText("You're sending")).toBeNull();
+    expect(fetchAccountBalances).not.toHaveBeenCalled();
+    expect(executeTransfer).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: "Confirm it's me" }));
+    expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
   });
 });

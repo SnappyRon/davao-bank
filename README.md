@@ -1,360 +1,305 @@
-# Davao Bank — Monorepo (Phase 6: Testing & Security Hardening)
+# Davao Bank
 
-> **Simulated mobile banking system rooted in Davao City culture.**  
-> Academic capstone prototype built with server-authoritative money principles, least-privilege security, and cultural design tokens.
+A mobile banking app and staff console, with **Bantay**, an AI-assisted security layer that watches for account takeover and fraud.
+
+Davao Bank is an academic capstone project. It runs on play money (₱) and does not connect to any real bank or payment network.
+
+![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo)
+![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres-3FCF8E?logo=supabase&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
 
 ---
 
-## 1. System Architecture
+## Contents
 
-Davao Bank uses an **npm workspaces** monorepo containing two frontends and a shared TypeScript package connected to a Supabase backend:
+- [Overview](#overview)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Technology stack](#technology-stack)
+- [Architecture](#architecture)
+- [Getting started](#getting-started)
+- [Testing and quality checks](#testing-and-quality-checks)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Security](#security)
+- [Limitations](#limitations)
+- [Documentation](#documentation)
+
+---
+
+## Overview
+
+**What it is.** A customer mobile app (iOS and Android, built with Expo) and a web staff console (Next.js), both backed by Supabase. Customers hold accounts, send money, pay bills, use QR payments, manage digital cards and plan savings. Staff monitor operations, handle security cases and support requests.
+
+**Inspiration.** The project is themed on Davao City: the brand mark is Mount Apo, the colours and patterns draw on Kadayawan, and the security assistant's mascot, Kada, is a Philippine eagle.
+
+**Vision.** Show that a small team can build a banking app that is safe by design: every peso moves through audited server functions, and suspicious activity is caught before money leaves an account.
+
+**Mission.**
+
+- Keep money logic on the server: balances can never be changed from the app.
+- Ask for a second factor on every outgoing payment.
+- Detect risky behaviour early, explain it in plain language, and freeze accounts automatically when several warning signs appear together.
+- Use AI to help people understand their security, never to move money or change an account.
+
+---
+
+## Screenshots
+
+Screenshots of the current release (mobile app and staff console) will be added here.
+Earlier screenshots are in the [capstone documentation](docs/system-documentation/).
+
+---
+
+## Features
+
+### Mobile app (customers)
+
+| Area                   | What customers can do                                                                                                                                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts               | Savings and checking accounts, a balance card that hides amounts on request, and a "My accounts" overview                                                                                                             |
+| Money movement         | Transfers between Davao Bank accounts, bill payments, cash in and cash out, scheduled and recurring payments, payment requests, QR pay and request                                                                    |
+| Activity               | Searchable history with filters, receipts with reference numbers, statement export, monthly summary                                                                                                                   |
+| Cards                  | A digital debit card for every account; card number, expiry and CVV shown for 30 seconds after password and authenticator confirmation; freeze, limits, card activity; Apple Wallet button (shows a licensing notice) |
+| More services          | FX converter with reference rates, service requests, branch appointments, installment calculator, savings goals and a time-deposit planner                                                                            |
+| Sign-in and protection | Email and password sign-in, authenticator app (TOTP) on every outgoing payment, Face ID or Touch ID app lock, privacy screen in the app switcher                                                                      |
+| Bantay security center | Security timeline, alerts in the Inbox, "Lock my account", "This was me" confirmations, "How Bantay protects you"                                                                                                     |
+| Bantay chat            | AI assistant that answers in English, Filipino or Cebuano, can show the customer's own balance, recent activity, spending and daily limit, and always says it is an AI                                                |
+
+### Staff console
+
+| Area                   | What staff can do                                                                            |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| Operations dashboard   | Live totals, transaction volume charts and recent activity                                   |
+| Customers and accounts | Search customers, open accounts, suspend or reactivate, balance adjustments with audit       |
+| Transactions           | Monitoring, filters, reversals, CSV export                                                   |
+| Security cases         | Cases opened by Bantay, event timelines, notes and status, unlocking a customer              |
+| Incident mode          | Pause all outgoing transfers across the bank during an incident, with a message to customers |
+| Services               | Service requests and branch appointments                                                     |
+| Audit log              | Every staff and system action                                                                |
+
+Staff sign-in requires an authenticator code.
+
+### Bantay (security)
+
+| Layer               | How it works                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Risk engine         | Rules in the database score sign-ins and payments (new device, new payee, unusual amount, repeated failed codes)               |
+| Risky-payment check | A risky payment is held until the customer confirms with password and authenticator code                                       |
+| Protective freeze   | When several high-risk signals appear close together, Bantay freezes the account, notifies the customer and opens a staff case |
+| Bank-wide pause     | Staff can pause all outgoing money during an incident; incoming money and balances stay available                              |
+| AI explanations     | Short, plain-language explanations of each security event, generated server-side from masked facts                             |
+
+---
+
+## Technology stack
+
+| Layer         | Technology                                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mobile app    | Expo SDK 58, React Native 0.88, React 19, TypeScript, React Navigation 7, Reanimated 4, expo-local-authentication                              |
+| Staff console | Next.js 16 (App Router), React 19, TypeScript, Recharts                                                                                        |
+| Shared code   | `@davao-bank/shared`: types, Supabase client wrappers, formatting, user-facing error messages                                                  |
+| Backend       | Supabase: Postgres with row-level security, SQL functions for all money movement, Auth with TOTP, Realtime, pg_cron, Edge Functions (Deno)     |
+| AI            | Google Gemini, called only from Supabase Edge Functions (`bantay-explain`, `bantay-chat`)                                                      |
+| Testing       | Jest and React Native Testing Library, PGlite database tests, live suites against Supabase, Playwright (staff console), Maestro (mobile flows) |
+| Tooling       | npm workspaces, ESLint, Prettier, GitHub Actions                                                                                               |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        M["Mobile app<br/>Expo / React Native"]
+        A["Staff console<br/>Next.js"]
+    end
+    subgraph Supabase
+        AUTH["Auth<br/>password + TOTP"]
+        DB[("Postgres<br/>RLS, SQL functions,<br/>ledger, audit")]
+        RT["Realtime"]
+        EF["Edge Functions<br/>bantay-explain, bantay-chat,<br/>signin-signal, fx-sync"]
+        CRON["pg_cron<br/>scheduled payments"]
+    end
+    G["Google Gemini"]
+    FX["ECB reference rates"]
+
+    M --> AUTH
+    A --> AUTH
+    M -- "RPC calls only for money" --> DB
+    A -- "staff RPCs (aal2)" --> DB
+    DB --> RT --> M
+    RT --> A
+    M --> EF
+    EF --> DB
+    EF -- "masked facts" --> G
+    EF --> FX
+    CRON --> DB
+```
+
+- **Money moves only through SQL functions.** Each transfer runs in one database transaction that checks the session, the authenticator step-up, the daily limit, Bantay's risk rules and the bank-wide pause, then writes double-entry ledger rows with an idempotency key.
+- **Row-level security** limits every customer to their own rows; staff functions require an authenticator-verified (aal2) session.
+- **AI stays on the server.** The app never holds an AI key. Edge Functions send only masked facts (for example "•• 1234", rounded amounts) and return display text; the model cannot call tools or move money.
+- **Realtime** pushes security events and notifications to the app and live activity to the staff dashboard.
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20 or later (the repository pins 24.12.0 in `.nvmrc`)
+- npm 10 or later
+- A Supabase project (hosted, or local with the Supabase CLI)
+- For the mobile app: the Expo Go app on a phone, or Xcode with an iOS Simulator
+- Optional: Maestro for mobile flows, Playwright browsers for staff console tests
+
+### 1. Install
+
+```bash
+git clone https://github.com/SnappyRon/davao-bank.git
+cd davao-bank
+npm install
+```
+
+### 2. Configure environment
+
+Copy the template and fill in your own Supabase project values. Never commit real keys.
+
+```bash
+cp .env.example .env                    # scripts and tests
+cp .env.example apps/mobile/.env        # mobile app (EXPO_PUBLIC_* values)
+cp .env.example apps/admin/.env.local   # staff console (NEXT_PUBLIC_* values)
+```
+
+| Variable                                                         | Used by                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------- |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`      | Mobile app                                                     |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`      | Staff console                                                  |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Seed script and live test suites (server-side only)            |
+| `SEED_PASSWORD`                                                  | Password given to the demo accounts created by the seed script |
+
+The Gemini API key is stored as a Supabase Edge Function secret (`GEMINI_API_KEY`), not in any `.env` file.
+
+### 3. Set up the database
+
+Apply the migrations in `supabase/migrations` to your project, deploy the Edge Functions in `supabase/functions`, then seed demo data:
+
+```bash
+npx supabase db push            # apply migrations to the linked project
+npx supabase functions deploy   # deploy Edge Functions
+npm run seed                    # demo customers, staff account, billers, cards
+```
+
+### 4. Run
+
+```bash
+npm run dev:mobile    # Expo dev server; open in Expo Go or press i for iOS Simulator
+npm run dev:admin     # staff console at http://localhost:3000
+```
+
+---
+
+## Testing and quality checks
+
+| Command                                                                                                              | What it checks                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `npm run typecheck`                                                                                                  | TypeScript across all workspaces                                      |
+| `npm run lint` / `npm run format:check`                                                                              | ESLint and Prettier                                                   |
+| `npm run test:unit`                                                                                                  | Jest unit and component tests (mobile, staff console, shared)         |
+| `npm run test:db`                                                                                                    | Database behaviour on an in-memory Postgres (PGlite), no network      |
+| `npm run check:copy`                                                                                                 | Wording rules for user-facing text                                    |
+| `npm run test:contrast`                                                                                              | Colour contrast of design tokens                                      |
+| `npm run test:rls`, `test:money`, `test:admin`, `test:extras`, `test:schedules`, `test:qr`, `test:fx`, `test:bantay` | Live suites against a Supabase project, using dedicated test accounts |
+| `npx playwright test`                                                                                                | Staff console end-to-end tests                                        |
+
+GitHub Actions runs typecheck, lint, format, copy audit, unit tests and contrast checks on every push without needing any secrets.
+
+---
+
+## Project structure
 
 ```text
 davao-bank/
 ├── apps/
-│   ├── admin/                # Next.js 16 (App Router) + TypeScript — Staff Operations Portal
-│   │   ├── src/
-│   │   │   ├── app/
-│   │   │   │   ├── login/                     # Staff login page (no self-signup)
-│   │   │   │   ├── unauthorized/              # Non-admin access rejection page
-│   │   │   │   ├── page.tsx                   # Executive Dashboard with authoritative KPIs
-│   │   │   │   ├── users/                     # Customer profiles, search, & suspension controls
-│   │   │   │   ├── accounts/                  # Deposit accounts, open acc, & balance adjustments
-│   │   │   │   ├── transactions/              # Transaction monitoring & atomic reversals
-│   │   │   │   ├── audit/                     # Immutable audit trail inspector
-│   │   │   │   ├── actions.ts                 # Authenticated Server Actions (cookie session)
-│   │   │   │   └── api/export/transactions/   # CSV export route handler
-│   │   │   ├── components/
-│   │   │   │   └── AdminNav.tsx               # Staff navigation header & active route indicator
-│   │   │   ├── lib/
-│   │   │   │   ├── supabase-browser.ts        # Client-side browser cookie client
-│   │   │   │   ├── supabase-cookies.ts        # Server-side cookie client for App Router
-│   │   │   │   └── supabase-server.ts         # Server-only service-role client (import 'server-only')
-│   │   │   └── middleware.ts                  # Server-side route protection & admin role enforcement
-│   └── mobile/               # Expo SDK 58 React Native + TypeScript — Customer Mobile App
-│       └── src/
-│           ├── lib/
-│           │   └── supabase.ts # Encrypted session client (AES-256-CTR + expo-secure-store)
-│           └── screens/
-│               ├── LoginScreen.tsx            # Customer sign in
-│               ├── SignUpScreen.tsx           # Customer sign up + auto-provisioning
-│               ├── VerifyEmailScreen.tsx      # Email verification barrier
-│               ├── ForgotPasswordScreen.tsx   # Password recovery
-│               ├── HomeScreen.tsx             # Balances dashboard & transaction feed
-│               ├── TransferModal.tsx          # P2P Transfer flow + confirmation + receipt
-│               ├── DepositModal.tsx           # Simulated top-up / cash-in flow
-│               ├── WithdrawModal.tsx          # Simulated ATM / cash-out with balance check
-│               ├── NotificationsModal.tsx     # In-app notifications & mark-read
-│               └── TransactionDetailModal.tsx # Digital receipt & ledger inspection
+│   ├── mobile/            # Expo React Native customer app
+│   │   └── src/           # screens, components, hooks, theme tokens
+│   └── admin/             # Next.js staff console
+│       └── src/app/       # dashboard, cases, users, accounts, transactions, services, audit
 ├── packages/
-│   └── shared/               # Davao Bank design tokens, types, money & admin RPC helpers
-├── scripts/
-│   ├── seed.ts               # Service-role seed script for demo users & starting balances
-│   ├── test-rls-and-auth.ts  # Multi-identity RLS & security policy test suite
-│   ├── test-phase3-money.ts  # Phase 3 Money logic, concurrency, idempotency & reconciliation
-│   └── test-phase4-admin.ts  # Phase 4 Admin management, adjustments, reversals & access control
+│   └── shared/            # types, Supabase wrappers, formatting, error messages, Bantay helpers
 ├── supabase/
-│   ├── config.toml           # Supabase CLI configuration
-│   ├── seed.sql              # SQL seed script (1 admin, 2 customers with initial balances)
-│   └── migrations/
-│       ├── 20261020125654_init_health_check.sql          # Phase 1 health check scaffold
-│       ├── 20261020133025_phase2_schema_and_policies.sql    # Phase 2 schema, RLS, functions & triggers
-│       ├── 20261021173518_phase3_core_banking.sql          # Phase 3 guard trigger, money RPCs & read-model
-│       └── 20261023051000_phase4_admin_management.sql      # Phase 4 admin functions, adjustments & reversals
-├── .env.example              # Documented environment variable template
-├── .gitignore                # Git exclusions (secrets, build outputs, node_modules)
-├── .nvmrc                    # Pinned Node.js version (v24.12.0)
-├── .prettierrc               # Code formatting rules
-├── eslint.config.mjs         # Monorepo-wide ESLint 9 configuration
-└── package.json              # Monorepo workspaces definition and root scripts
+│   ├── migrations/        # SQL schema, RLS policies and money functions, in order
+│   └── functions/         # Edge Functions: bantay-explain, bantay-chat, signin-signal, fx-sync
+├── scripts/               # seed script, live test suites, database tests, Bantay drill console
+├── e2e/
+│   ├── admin/             # Playwright specs
+│   └── mobile/            # Maestro flows
+├── docs/                  # guides, security overview, specs, capstone documentation
+└── .github/workflows/     # CI
 ```
 
 ---
 
-## 2. Cultural Brand Foundation (§5.3)
+## Roadmap
 
-All colors are centralized in `packages/shared/src/theme/colors.ts` and consumed as TypeScript tokens by both apps (no hardcoded color hexes per screen):
+| Phase | Scope                                                                                                                    | Status      |
+| ----- | ------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| 1–5   | Project setup, database and auth, core banking, staff console, bills, QR, FX rates, scheduled payments, payment requests | Complete    |
+| 6     | Testing and security hardening                                                                                           | Complete    |
+| 6.5   | Authenticator step-up on every payment, biometric app lock, staff two-step sign-in                                       | Complete    |
+| 7     | UI/UX redesign: navigation, payment flows, accessibility, motion, wording                                                | Complete    |
+| 8     | Bantay: risk engine, alerts, risky-payment checks, protective freeze, AI explanations, AI chat, bank-wide pause          | Complete    |
+| 8.5   | Live operations dashboard                                                                                                | Complete    |
+| 9     | More services: FX converter, service requests, branch appointments, digital cards, savings goals, installment calculator | Complete    |
+| 9.5   | Crypto wallet demo on Solana devnet (test network, no real value)                                                        | In progress |
+| 10    | Release: final test runs, device checks, capstone report                                                                 | Planned     |
 
-| Token     | Cultural Name            | Hex       | Semantic Role                                   |
-| :-------- | :----------------------- | :-------- | :---------------------------------------------- |
-| `primary` | **Waling-waling Orchid** | `#6A1B7A` | Brand identity, headers, primary action buttons |
-| `success` | **Mt. Apo Green**        | `#1C7A4D` | Safe/successful actions, financial growth       |
-| `accent`  | **Kadayawan Gold**       | `#D99000` | Account value, balances, celebratory highlights |
-| `earth`   | **Cacao Brown**          | `#5A3A22` | Regional heritage, warm supporting backgrounds  |
-| `neutral` | **Eagle Slate**          | `#3A4A52` | Typography, neutral chrome, structural UI       |
-
----
-
-## 3. Demo Credentials (Development Only)
-
-> [!WARNING]
-> **SECURITY NOTICE: ROTATE PASSWORDS BEFORE DEMOS**  
-> Demo accounts do not ship with hardcoded passwords in version control. Configure your private `SEED_PASSWORD` in `.env` and execute `npm run seed` to provision or rotate passwords across all demo accounts.
-
-All seed accounts are pre-configured with confirmed emails:
-
-| Role           | Email                    | Details / Starting Balance                              |
-| :------------- | :----------------------- | :------------------------------------------------------ |
-| **Admin**      | `admin@davaobank.ph`     | Staff Operations (`role: 'admin'`)                      |
-| **Customer 1** | `customer1@davaobank.ph` | Juan dela Cruz — **PHP 50,000.00** (5,000,000 centavos) |
-| **Customer 2** | `customer2@davaobank.ph` | Maria Santos — **PHP 25,000.00** (2,500,000 centavos)   |
-
-For E2E test runs, supply credentials via environment variables:
-
-- **Playwright Admin Tests:** reads `E2E_ADMIN_EMAIL` (default: `admin@davaobank.ph`) and `E2E_PASSWORD` (or `SEED_PASSWORD`).
-- **Maestro Mobile Tests:** supply password via `-e E2E_PASSWORD="your-password"`.
+An investments feature was considered and left out of scope.
 
 ---
 
-## 4. Phase 4 Admin Management System
+## Security
 
-All administrative operations are implemented as server-side `SECURITY DEFINER` functions strictly gated by `public.is_admin()`, writing append-only audit records, and executed under the admin's authenticated cookie session for full attribution.
+| Control                | Implementation                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Server-side money      | All money movement runs in SQL functions; the app cannot write balances or ledger rows                                                   |
+| Row-level security     | Enabled on every table; customers see only their own data                                                                                |
+| Step-up authentication | Password and authenticator code before every outgoing payment; staff need an authenticator-verified session                              |
+| Idempotency            | Each payment carries a unique key, so a retried request never moves money twice                                                          |
+| Audit trail            | Staff and system actions are written to an audit log                                                                                     |
+| Fraud response         | Risk scoring, risky-payment holds, automatic protective freeze, bank-wide pause                                                          |
+| AI boundaries          | AI runs server-side only, receives masked facts, cannot call tools or move money, and has daily and per-minute limits with a kill switch |
+| Secrets                | Keys live in `.env` files (git-ignored) and Supabase secrets; none are in the repository                                                 |
 
-### 4.1 Server-Side Admin Functions (`supabase/migrations/20261023051000_phase4_admin_management.sql`)
-
-1. **`public.admin_set_user_status(p_user_id, p_status, p_reason)`**:
-   - Suspend or activate a customer profile.
-   - Enforces valid status (`active`, `suspended`) and mandatory operational reason.
-   - Appends audit record (`admin_user_status_changed`) and notifies customer.
-
-2. **`public.admin_open_account(p_user_id, p_type, p_currency)`**:
-   - Provisions an additional deposit account for a customer.
-   - Generates a unique 10-digit account number (`10XXXXXXXX`).
-   - Appends audit record (`admin_account_opened`) and notifies customer.
-
-3. **`public.admin_set_account_status(p_account_id, p_status, p_reason)`**:
-   - Freeze, unfreeze, or close an account.
-   - Safety guard: closing an account requires an exact zero balance (`balance = 0`), otherwise blocked with a descriptive error.
-   - Appends audit record (`admin_account_status_changed`) and notifies owner.
-
-4. **`public.admin_adjust_balance(p_account_id, p_amount, p_direction, p_reason, p_idempotency_key)`**:
-   - Manually credits or debits an account with a mandatory reason.
-   - Idempotent: checks for existing transaction key or catches `unique_violation`.
-   - Concurrency safety: locks account under `FOR UPDATE`.
-   - Negative balance guard: debits that would drive balance negative are strictly blocked.
-   - Writes 1 `transactions` row (type `'adjustment'`) and 1 balanced `ledger_entries` row.
-   - Appends audit record (`balance_adjustment`) and notifies owner.
-
-5. **`public.admin_reverse_transaction(p_transaction_id, p_reason, p_idempotency_key)`**:
-   - Creates an atomic compensating reversal in the double-entry ledger.
-   - Idempotent: rejects duplicate reversal attempts.
-   - Validates that original transaction is completed and not already reversed.
-   - Locks all affected accounts in deterministic sorted UUID order (`SELECT ... FOR UPDATE`).
-   - Negative balance pre-check: compensating debits are verified against current balances under lock.
-   - Inserts reversal transaction (type `'reversal'`), marks original transaction `status = 'reversed'`, and inserts opposite compensating ledger entries (original credit -> debit, original debit -> credit).
-   - Keeps books balanced: compensating entries net to zero.
-   - Appends audit record (`transaction_reversed`) and notifies affected owners.
-
-6. **`public.admin_get_users()` & `public.admin_get_dashboard_stats()`**:
-   - Secure `SECURITY DEFINER` read-models joining `auth.users` for email confirmation flags and calculating real-time system liquidity from `account_balances`.
-
-### 4.2 Staff Admin Web Portal (`apps/admin`)
-
-- **Dashboard (`/`)**: Executive overview with real-time KPIs (Total Users, Active/Suspended, Deposit Accounts, Total System Balance in PHP, 30-Day Volume, and Recent Activity).
-- **Users (`/users`)**: Searchable/filterable customer directory with email verification badge, detail drawer, suspension/activation modal, and open account triggers.
-- **Accounts (`/accounts`)**: Comprehensive account directory showing authoritative balances, status tags, open account modal, freeze/unfreeze/close controls, and the Balance Adjustment modal (credit/debit with live balance preview).
-- **Transactions (`/transactions`)**: Full ledger monitoring feed with category and status filters, CSV export trigger, detail inspector, and Reversal confirmation modal.
-- **Audit Log (`/audit`)**: Append-only system activity log with actor role filters and raw JSON metadata inspector.
-- **CSV Export (`/api/export/transactions`)**: Streamed CSV export of all ledger transactions with ISO timestamps and formatted PHP amounts.
+See [docs/SECURITY_OVERVIEW.md](docs/SECURITY_OVERVIEW.md) for details.
 
 ---
 
-## 5. Running & Testing
+## Limitations
 
-### 1. Apply Migrations & Seed Data
+Davao Bank is an academic prototype, not a licensed bank.
 
-```bash
-# Apply all migrations through Phase 4:
-npx supabase db reset
+- Balances, cash in, cash out and billers are simulated with play money. Transfers work only between Davao Bank accounts.
+- There is no real payment network, deposit insurance, identity verification or anti-money-laundering monitoring.
+- Apple Wallet is not connected; the button explains that it needs a licensed bank.
+- FX rates are reference rates for information only.
+- The crypto wallet (Phase 9.5) uses a test network and has no real value.
+- Production use would need independent security testing, monitoring, disaster recovery and compliance review.
 
-# Seed demo customers and admin:
-npm run seed
-```
-
-### 2. Run Quality & Type Checks
-
-```bash
-npm run typecheck      # Strict TypeScript check across all workspaces (0 errors)
-npm run lint           # ESLint check (0 errors, 0 warnings)
-npm run format:check   # Prettier verification
-```
-
-### 3. Run RLS Security Test Suite
-
-```bash
-npm run test:rls
-```
-
-### 4. Run Phase 3 Core Banking Test Suite
-
-```bash
-npm run test:money
-```
-
-### 5. Run Phase 4 Admin Management Test Suite
-
-```bash
-npm run test:admin
-```
-
-Verifies:
-
-- Function-level access control: Customer sessions calling any `admin_*` function are rejected with `'Admin privilege required'`
-- User profile suspension and activation with mandatory reason enforcement
-- Account opening with unique 10-digit number generation
-- Account freezing, unfreezing, and the non-zero balance close rejection guard
-- Manual balance adjustment (credit/debit), negative balance prevention, and idempotency replay
-- Atomic transaction reversal, compensating ledger entries, status transition to `'reversed'`, and double-reversal rejection
-- Post-operation system-wide ledger reconciliation: for every account, balance equals ledger sum; all transfers and reversals remain strictly balanced
-
-### 6. Run Test Suites
-
-```bash
-# Offline integration suite (PGlite in-memory engine with Supabase stand-ins)
-npm run test:db         # 47 behavior checks: money engine, schedules, bills, requests, FX, RLS
-
-# Live database test suites (require reachable Supabase instance)
-npm run test:rls        # Identity & RLS security policy tests
-npm run test:money      # Phase 3 Money logic, concurrency, idempotency & reconciliation
-npm run test:admin      # Phase 4 Admin management, adjustments & reversals
-npm run test:extras     # Stage B: Saved recipients, statements, hide balance, biometrics
-npm run test:schedules  # Stage C: Scheduled & recurring payments, simulated bill pay
-npm run test:qr         # Stage D: QR Send & Request Money
-npm run test:fx         # Stage E: FX Reference Rates & Frankfurter Integration
-```
+The full list is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ---
 
-## 6. Scheduled Jobs & Background Automation
+## Documentation
 
-Davao Bank relies on three automated background cron jobs:
-
-1. `davao-run-schedules`: Runs every 5 minutes (`*/5 * * * *`) executing due scheduled payments via `run_due_scheduled_payments()`.
-2. `davao-expire-requests`: Runs hourly (`15 * * * *`) expiring stale 7-day payment requests via `expire_due_payment_requests()`.
-3. `davao-fx-sync`: Runs daily at 04:00 UTC (`0 4 * * *`) syncing ECB reference rates via `pg_net` POST to the `fx-sync` Supabase Edge Function.
-
-### Setting Up pg_cron & Registering Jobs
-
-1. Enable the `pg_cron` and `pg_net` extensions in your Supabase project (Project Settings → Database → Extensions).
-2. Deploy the FX Sync Edge Function:
-   ```bash
-   supabase functions deploy fx-sync
-   ```
-3. Set the FX sync secret in Supabase Secrets / Vault:
-   ```bash
-   supabase secrets set FX_SYNC_SECRET=your-secure-shared-secret
-   ```
-4. Run the idempotent ops function `register_cron_jobs()` from the SQL Editor or via database administrator:
-   ```sql
-   select public.register_cron_jobs();
-   ```
-   This safely (re)registers all 3 cron schedules with error isolation and safe unscheduling.
-
----
-
-## 7. FX Reference Rates & External Data Integration (§E.1)
-
-### External Source: Frankfurter (European Central Bank Reference Rates)
-
-- **Official Documentation:** [https://frankfurter.dev](https://frankfurter.dev)
-- **Base Endpoint:** `https://api.frankfurter.dev/v1/`
-  - Latest rate: `/v1/latest?base=USD&symbols=PHP`
-  - Historical time series: `/v1/{startDate}..{endDate}?base=USD&symbols=PHP`
-- **Response Format:**
-  ```json
-  {
-    "amount": 1.0,
-    "base": "USD",
-    "start_date": "2025-10-24",
-    "end_date": "2026-10-26",
-    "rates": {
-      "2026-10-26": { "PHP": 63.944 }
-    }
-  }
-  ```
-- **Currency Support:** PHP (Philippine Peso) is fully supported as quote currency for USD, EUR, and JPY.
-- **Required Attribution:** _"Source: ECB reference rates via Frankfurter · updated <date>"_ (published by European Central Bank, served via Frankfurter open API).
-- **Scheduled Sync:** Implemented via Supabase Edge Function `supabase/functions/fx-sync/index.ts` scheduled daily with `pg_cron` at 04:00 UTC (following ECB 16:00 CET daily fixing). The client apps strictly read from `public.fx_rates` and never contact third-party APIs directly.
-- **Single-Currency Principle:** Davao Bank remains strictly single-currency (PHP). No currency exchange, trading, or alerts are offered.
-
----
-
-## 8. Phase 6 — Security Hardening & Controls
-
-Phase 6 implements comprehensive security hardening across backend, mobile, and web layers:
-
-- **Database Least Privilege:** All `anon` and `public` execute privileges revoked across stored procedures; `alter default privileges` locks future functions by default; RLS tightened on `fx_rates` and `billers`.
-- **Encrypted Mobile Storage:** Replaced plaintext AsyncStorage for Supabase sessions with `LargeSecureStore` (AES-256-CTR encryption with keys rotated per `setItem` in `expo-secure-store`).
-- **App-Switcher Privacy:** Obscures account balances and active transactions in the mobile OS task switcher via an overlay across the root viewport and all modals, alongside Android `FLAG_SECURE` (`expo-screen-capture`).
-- **Admin Security Headers & Inactivity:** Enforces CSP, HSTS, `X-Frame-Options: DENY`, `Referrer-Policy`, and automatic 15-minute idle sign-out with a 1-minute warning.
-- **Error Sanitizing:** Centralized `toUserMessage` prevents exposure of SQL constraints, internal identifiers, or raw stack traces.
-
-For complete threat modeling, security architecture, and regulatory boundaries (RA 8791 §64), see **[docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)**.
-
----
-
-## 9. Automated Testing & End-to-End (E2E) Suites (Phase 6)
-
-### 9.1 Test Pyramid Overview
-
-| Suite                    | Runner / Tool                               | Scope                                                          | Network / Secret Requirements |
-| :----------------------- | :------------------------------------------ | :------------------------------------------------------------- | :---------------------------- |
-| **Unit Tests**           | Jest (`npm run test:unit`)                  | Currency math, QR encode/parse, decision logic, UI components  | **Offline / None**            |
-| **Database Tests**       | PGlite (`npm run test:db`)                  | Offline Postgres engine, triggers, RLS, single money engine    | **Offline / None**            |
-| **Live Database Suites** | tsx (`scripts/test-*.ts`)                   | Live hosted DB RPCs, concurrency, auth & security policies     | Hosted DB credentials         |
-| **Mobile E2E**           | Maestro (`e2e/mobile/*.yaml`)               | Expo Go mobile user flows, errors, dismissal & flow guarantees | Simulator / Expo Go           |
-| **Admin E2E**            | Playwright (`e2e/admin/*.spec.ts`)          | Staff portal flows, suspensions, adjustments, reversals        | Local dev server              |
-| **CI Automation**        | GitHub Actions (`.github/workflows/ci.yml`) | Monorepo lint, format, typecheck, unit, db, builds, gitleaks   | **Zero Secrets Needed**       |
-
-### 9.2 Running Unit & Offline Tests
-
-```bash
-# Run all unit tests across shared, mobile, and admin:
-npm run test:unit
-
-# Run the 56-check offline database integration suite:
-npm run test:db
-```
-
-### 9.3 Running Mobile E2E Tests (Maestro)
-
-Mobile end-to-end user flows are automated with [Maestro](https://maestro.mobile.dev) against Expo Go:
-
-```bash
-# 1. Install Maestro CLI (macOS):
-curl -fsSL "https://get.maestro.mobile.dev" | bash
-
-# 2. Start the mobile app on simulator:
-npm run ios:mobile
-
-# 3. Execute Maestro flows:
-maestro test -e E2E_PASSWORD="your-password" e2e/mobile/main-customer-flow.yaml
-maestro test -e E2E_PASSWORD="your-password" e2e/mobile/auth-and-error-flow.yaml
-maestro test -e E2E_PASSWORD="your-password" e2e/mobile/stage-0-9-flow-checks.yaml
-```
-
-### 9.4 Running Admin E2E Tests (Playwright)
-
-Admin operational flows are automated with Playwright against the local Next.js server:
-
-```bash
-# Run Playwright E2E tests:
-E2E_PASSWORD="your-password" npx playwright test
-
-# Or run with interactive UI mode:
-E2E_PASSWORD="your-password" npx playwright test --ui
-```
-
-### 9.5 Continuous Integration (CI)
-
-The GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push and pull request. It executes the entire safety net without requiring any secrets:
-
-1. `npm ci`
-2. `npm run typecheck`
-3. `npm run lint`
-4. `npm run format:check`
-5. `npm run test:unit`
-6. `npm run test:db`
-7. `npm run build:admin`
-8. `cd apps/mobile && EXPO_NO_TELEMETRY=1 npx expo export --platform ios`
-9. `gitleaks` (secret leak prevention)
+| Document                                           | Contents                                |
+| -------------------------------------------------- | --------------------------------------- |
+| [User guide](docs/USER_GUIDE.md)                   | Customer features, step by step         |
+| [Admin guide](docs/ADMIN_GUIDE.md)                 | Staff console workflows                 |
+| [Security overview](docs/SECURITY_OVERVIEW.md)     | How money and data are protected        |
+| [Limitations](docs/LIMITATIONS.md)                 | Prototype boundaries                    |
+| [System documentation](docs/system-documentation/) | Capstone documentation and defense pack |
+| [Specs](docs/specs/)                               | Feature specifications                  |

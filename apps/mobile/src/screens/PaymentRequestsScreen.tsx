@@ -1,4 +1,6 @@
 import { useConfirmSheet } from '../hooks/useConfirmSheet';
+import { useRiskChallenge } from '../hooks/useRiskChallenge';
+import { isConfirmationRequired } from '../hooks/usePhase8Contracts';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
@@ -6,7 +8,7 @@ import { StepUpSetupLink } from '../components/StepUpSetupLink';
 import { retryStepUp } from '../utils/stepUpRetry';
 import { useTotpPrompt } from '../context/PasswordPromptContext';
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, RefreshControl } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import {
   Send,
@@ -31,6 +33,8 @@ import {
   typography,
 } from '@davao-bank/shared';
 import { supabase } from '../lib/supabase';
+import { reportNetworkResult } from '../lib/networkStatus';
+import { MASCOT_EMPTY, MASCOT_ERROR } from '../assets/illustrations';
 import { useSettings } from '../context/SettingsContext';
 import {
   FeatureScreen,
@@ -38,11 +42,13 @@ import {
   Button,
   Badge,
   EmptyState,
+  Skeleton,
   AmountText,
   Pressable,
   ReviewCard,
   AccountPickerSheet,
   formatAccountLabel,
+  useToast,
 } from '../components';
 import { commitButtonLabel } from '../utils/moneyFlow';
 import {
@@ -52,6 +58,9 @@ import {
 } from '../utils/resultReceipt';
 import { ResultView } from '../components/ResultView';
 import { useInFlightGuard } from '../hooks/useInFlightGuard';
+import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
+import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 
 type RequestTab = 'incoming' | 'outgoing';
 
@@ -59,6 +68,9 @@ export function PaymentRequestsScreen() {
   const { showConfirmation, confirmSheet } = useConfirmSheet();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'PaymentRequests'>>();
+  const toast = useToast();
+  const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
   const onClose = () => navigation.goBack();
   const [accounts, setAccounts] = useState<AccountBalance[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(true);
@@ -66,6 +78,7 @@ export function PaymentRequestsScreen() {
   const loadAccounts = useCallback(async () => {
     setAccountsLoading(true);
     const { data, error } = await fetchAccountBalances(supabase);
+    reportNetworkResult(error);
     if (error) setAccountError(toUserMessage(error));
     else {
       setAccounts(data || []);
@@ -89,6 +102,7 @@ export function PaymentRequestsScreen() {
   // payment is a success; every other message is an error.
   const [statusKind, setStatusKind] = useState<'success' | 'error'>('error');
   const guardPay = useInFlightGuard();
+  const { triggerChallenge, challengeSheet } = useRiskChallenge();
   // Spec 7B.4: paying a request goes through the standard Review first.
   const [resultError, setResultError] = useState<unknown>(null);
   const [paymentResult, setPaymentResult] = useState<ResultResponse | null>(null);
@@ -124,6 +138,7 @@ export function PaymentRequestsScreen() {
       ]);
 
       const reqError = inRes.error || outRes.error;
+      reportNetworkResult(reqError);
       if (reqError) {
         setRequestsError(toUserMessage(reqError));
       } else {
@@ -132,6 +147,7 @@ export function PaymentRequestsScreen() {
         setRequestsError(null);
       }
     } catch (err) {
+      reportNetworkResult(err);
       console.warn('Error loading payment requests:', err);
       setRequestsError(toUserMessage(err));
     } finally {
@@ -141,13 +157,23 @@ export function PaymentRequestsScreen() {
   }, []);
 
   useEffect(() => {
+    if (incident.loading || incident.active || freeze.loading || freeze.protective)
+      return;
     setLoading(true);
     setStatusMessage(null);
     void loadAccounts();
     void loadRequests();
-  }, [loadAccounts, loadRequests]);
+  }, [
+    incident.loading,
+    incident.active,
+    freeze.loading,
+    freeze.protective,
+    loadAccounts,
+    loadRequests,
+  ]);
 
   const onRefresh = () => {
+    if (incident.active || freeze.protective) return;
     setRefreshing(true);
     void loadAccounts();
     void loadRequests();
@@ -155,7 +181,8 @@ export function PaymentRequestsScreen() {
 
   const handlePay = async (
     req: PaymentRequest,
-    chosenAccount?: AccountBalance
+    chosenAccount?: AccountBalance,
+    retryKey?: string
   ): Promise<boolean> => {
     if (actionLoadingId) return false;
 
@@ -172,8 +199,8 @@ export function PaymentRequestsScreen() {
     setActionLoadingId(req.id);
     setStatusMessage(null);
 
-    // Generate idempotency key once before confirmation
-    const key = generateIdempotencyKey('pay_req');
+    // Generate once before confirmation; a risk-challenge retry reuses it.
+    const key = retryKey ?? generateIdempotencyKey('pay_req');
 
     // Biometric / Password authorization gate (§Fix 6)
     const authenticated = await confirmBiometricPayment({
@@ -204,6 +231,16 @@ export function PaymentRequestsScreen() {
       );
 
       if (error) {
+        if (isConfirmationRequired(error)) {
+          triggerChallenge({
+            idempotencyKey: key,
+            amount: req.amount,
+            toAccountId: req.requester_account,
+            onRetry: () => void handlePay(req, sourceAcc, key),
+            onCancel: () => setStatusMessage('Not authorized. Nothing was sent.'),
+          });
+          return false;
+        }
         setResultError(error);
         setStatusMessage(toUserMessage(error.message, sourceAcc.balance));
       } else {
@@ -216,6 +253,16 @@ export function PaymentRequestsScreen() {
         if (onPaymentSuccess) onPaymentSuccess();
       }
     } catch (err: any) {
+      if (isConfirmationRequired(err)) {
+        triggerChallenge({
+          idempotencyKey: key,
+          amount: req.amount,
+          toAccountId: req.requester_account,
+          onRetry: () => void handlePay(req, sourceAcc, key),
+          onCancel: () => setStatusMessage('Not authorized. Nothing was sent.'),
+        });
+        return false;
+      }
       setStatusMessage(toUserMessage(err?.message, sourceAcc.balance));
     } finally {
       setActionLoadingId(null);
@@ -246,6 +293,7 @@ export function PaymentRequestsScreen() {
             } catch {
               // Ignore
             }
+            toast.show('Request declined');
             loadRequests();
           }
         } catch (err: any) {
@@ -279,6 +327,7 @@ export function PaymentRequestsScreen() {
             } catch {
               // Ignore
             }
+            toast.show('Request declined');
             loadRequests();
           }
         } catch (err: any) {
@@ -335,6 +384,19 @@ export function PaymentRequestsScreen() {
         return <Badge label="Expired" variant="neutral" />;
     }
   };
+
+  if (incident.active || freeze.protective) {
+    return (
+      <FeatureScreen title="Payment requests">
+        <FrozenMoneyGate
+          freeze={freeze}
+          bankIncidentActive={incident.active}
+          onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
+        />
+      </FeatureScreen>
+    );
+  }
 
   return (
     <FeatureScreen
@@ -550,39 +612,48 @@ export function PaymentRequestsScreen() {
 
             <View style={styles.listArea}>
               {loading ? (
-                <ActivityIndicator
-                  size="small"
-                  color={colors.primary}
-                  style={{ marginTop: spacing.xl }}
-                />
-              ) : requestsError ? (
-                <View style={styles.errorContainer}>
-                  <View style={[styles.statusBanner, styles.statusBannerError]}>
-                    <Text
-                      variant="caption"
-                      color={colors.error}
-                      accessibilityRole="alert"
-                      style={styles.statusBannerText}
-                    >
-                      {requestsError}
-                    </Text>
-                  </View>
-                  <Button
-                    title="Try again"
-                    variant="secondary"
-                    onPress={() => {
-                      setLoading(true);
-                      setRequestsError(null);
-                      void loadRequests();
-                    }}
-                  />
+                <View
+                  style={styles.itemsList}
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Loading payment requests"
+                  testID="requests-skeleton"
+                >
+                  {Array.from({ length: 3 }, (_, index) => (
+                    <Skeleton
+                      key={index}
+                      width="100%"
+                      height={112}
+                      borderRadius={radius.md}
+                    />
+                  ))}
                 </View>
+              ) : requestsError ? (
+                <EmptyState
+                  title="Payment requests unavailable"
+                  description={requestsError}
+                  descriptionAccessibilityRole="alert"
+                  illustration={MASCOT_ERROR}
+                  illustrationTestID="requests-error-mascot"
+                  actionTitle="Try again"
+                  onAction={() => {
+                    setLoading(true);
+                    setRequestsError(null);
+                    void loadRequests();
+                  }}
+                  scrollable={false}
+                />
               ) : tab === 'incoming' ? (
                 incomingRequests.length === 0 ? (
                   <EmptyState
                     scrollable={false}
+                    illustration={MASCOT_EMPTY}
+                    illustrationTestID="requests-incoming-empty-mascot"
                     title="No incoming requests"
                     description="When another Davao Bank customer requests money from you, it will appear here."
+                    actionTitle="Request money"
+                    onAction={() =>
+                      navigation.navigate('QRHub', { initialTab: 'request' })
+                    }
                   />
                 ) : (
                   <View style={styles.itemsList}>
@@ -655,8 +726,12 @@ export function PaymentRequestsScreen() {
               ) : outgoingRequests.length === 0 ? (
                 <EmptyState
                   scrollable={false}
+                  illustration={MASCOT_EMPTY}
+                  illustrationTestID="requests-outgoing-empty-mascot"
                   title="No outgoing requests"
                   description="Payment requests you send to other Davao Bank users will be tracked here."
+                  actionTitle="Request money"
+                  onAction={() => navigation.navigate('QRHub', { initialTab: 'request' })}
                 />
               ) : (
                 <View style={styles.itemsList}>
@@ -715,6 +790,7 @@ export function PaymentRequestsScreen() {
       )}
       <StepUpSetupLink error={statusMessage} onClose={onClose} />
       {confirmSheet}
+      {challengeSheet}
     </FeatureScreen>
   );
 }

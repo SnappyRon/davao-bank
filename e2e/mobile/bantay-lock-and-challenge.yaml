@@ -1,0 +1,146 @@
+appId: host.exp.Exponent
+---
+# Davao Bank Mobile E2E — Bantay lock + risk challenge (manual, device only).
+#
+# Status: NOT VERIFIED by CI.
+# Prerequisites:
+#   - Metro is running in Expo Go and the Phase 8D migration is deployed.
+#   - Test account has a fresh authenticator (the owner enters the live code).
+#   - The recipient account has not been paid by this user before, so the
+#     new-payee signal + amount (> ₱10,000) + fresh device raises score >= 70.
+#
+# Selectors target the rendered Phase 7–8 sentence-case labels, not raw ids.
+# The final unlock is a manual checkpoint: the one-hour wait is never shortened.
+
+- launchApp
+
+- runFlow:
+    when:
+      visible: 'Skip onboarding'
+    commands:
+      - tapOn: 'Skip onboarding'
+
+- runFlow:
+    when:
+      visible: 'Sign in'
+    commands:
+      - tapOn:
+          text: 'Email'
+      - inputText: 'customer1@davaobank.ph'
+      - tapOn:
+          text: 'Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn:
+          text: 'Sign in'
+
+- assertVisible:
+    text: 'AVAILABLE BALANCE'
+
+# --- CHECK A: high-risk transfer raises the RiskChallengeSheet ---
+- tapOn:
+    text: 'Transfer'
+- assertVisible:
+    text: 'Send money'
+- runFlow:
+    when:
+      visible: 'Send from'
+    commands:
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn:
+    text: 'Other account'
+- tapOn:
+    text: 'Account number'
+- inputText: '1020000002'
+- tapOn:
+    text: 'Continue'
+- tapOn:
+    text: 'Amount'
+- inputText: '12000'
+- tapOn:
+    text: 'Continue'
+- assertVisible:
+    text: "You're sending"
+- tapOn:
+    text: 'Send ₱12,000.00'
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- runFlow:
+    when:
+      visible: 'Authenticator code'
+    commands:
+      - tapOn: 'Authenticator code'
+      - inputText: '${E2E_TOTP_CODE}'
+- assertVisible:
+    text: 'Confirmation required'
+- assertVisible:
+    text: 'Bantay noticed something unusual'
+- assertVisible:
+    text: 'Confirm'
+# Cancelling must send nothing.
+- tapOn:
+    text: 'Cancel'
+- assertNotVisible:
+    text: 'Transfer sent'
+- tapOn:
+    text: 'Back'
+- tapOn:
+    text: 'Back'
+- runFlow:
+    when:
+      visible: 'Send from'
+    commands:
+      - tapOn: 'Back'
+- runFlow:
+    when:
+      visible: 'Discard changes?'
+    commands:
+      - tapOn: 'Discard'
+
+# --- CHECK B: lock via Bantay security center, then Home shows locked state ---
+- tapOn:
+    text: 'Profile'
+- tapOn:
+    text: 'Bantay security center'
+- assertVisible:
+    text: 'Protected'
+- tapOn:
+    text: 'Lock my account'
+- assertVisible:
+    text: 'Lock account'
+- tapOn:
+    text: 'Lock account'
+    index: 1
+- assertVisible:
+    text: 'Account locked'
+- assertVisible:
+    text: 'Locked for outgoing money'
+- tapOn:
+    text: 'Back'
+- tapOn:
+    text: 'Home'
+- assertVisible:
+    text: 'Account locked — Unlock in Bantay'
+
+# --- CHECK C: unlock request needs password and authenticator code ---
+- tapOn:
+    text: 'Account locked — Unlock in Bantay'
+- assertVisible:
+    text: 'Bantay security center'
+- tapOn:
+    text: 'Request unlock'
+- assertVisible:
+    text: 'Account Password'
+- inputText: '${E2E_PASSWORD}'
+- tapOn:
+    text: 'Authorize'
+- assertVisible:
+    text: 'Authenticator code'
+# Manual checkpoint: the owner enters the current code, then waits one hour
+# (or asks staff to use admin_unlock_user). This flow never bypasses the wait.

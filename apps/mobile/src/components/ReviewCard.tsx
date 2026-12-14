@@ -22,6 +22,8 @@ export interface ReviewCardProps {
   /** "You're sending", "You're paying", "You're adding", … */
   eyebrow: string;
   amountCentavos: number;
+  /** Placeholder (e.g. "—") while no valid amount has been entered. */
+  amountLabel?: string;
   /** From, To, Note, When, Fee… rows with an empty value are left out. */
   rows: ReviewCardRow[];
   footnote?: string;
@@ -36,6 +38,7 @@ export interface ReviewCardProps {
 export function ReviewCard({
   eyebrow,
   amountCentavos,
+  amountLabel,
   rows,
   footnote = REVIEW_FOOTNOTE,
   style,
@@ -57,7 +60,7 @@ export function ReviewCard({
           minimumFontScale={0.7}
           maxFontSizeMultiplier={1.4}
         >
-          {formatCentavosToPHP(Math.abs(amountCentavos))}
+          {amountLabel ?? formatCentavosToPHP(Math.abs(amountCentavos))}
         </Text>
       </View>
 

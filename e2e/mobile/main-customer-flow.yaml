@@ -1,109 +1,178 @@
 appId: host.exp.Exponent
 ---
-# Davao Bank Mobile E2E Test — Main Customer Flow
-# Flow: Login -> Cash-in -> Transfer -> Activity -> Pay Bill -> Schedule Bill -> Sign Out
+# Davao Bank Mobile E2E — Main Customer Flow (Phase 7–9 labels & navigation)
+# Flow: Onboarding/Sign in -> My accounts -> Add money -> Send money -> Activity -> Pay bills -> Schedule bill -> More services -> Sign out
+#
+# Status: NOT VERIFIED in CI — requires a live Expo Go / simulator session,
+# E2E_PASSWORD, and a fresh authenticator (or E2E_TOTP_CODE) for money step-up.
 
 - launchApp
-- assertVisible: "Davao Bank"
 
-# 1. Sign In
-- tapOn: "Email"
-- inputText: "customer1@davaobank.ph"
-- tapOn: "Password"
-- inputText: "${E2E_PASSWORD}"
-- tapOn: "Sign In"
-
-# Verify landed on Home screen
-- assertVisible: "Available Balance"
-- assertVisible: "Recent Activity"
-
-# 2. Cash-in (Deposit)
-- tapOn: "Cash-in"
-- assertVisible: "Deposit Amount"
-- tapOn: "₱500"
-- tapOn: "Continue to Review"
-- assertVisible: "TOTAL TO ADD"
-- tapOn: "Confirm Cash-in"
-- assertVisible: "Money Added"
-- tapOn: "Done"
-
-# 3. Transfer to Customer 2
-- tapOn: "Transfer"
-- assertVisible: "Transfer · Recipient"
-- tapOn: "Account Number"
-- inputText: "1020000002"
-- tapOn: "Continue"
-- assertVisible: "Transfer · Amount"
-- tapOn: "₱500"
-- tapOn: "Review Transfer"
-- assertVisible: "Transfer · Review"
-- tapOn: "Authorize Transfer"
-# On simulator / Expo Go, biometrics falls back to Password modal or completes
 - runFlow:
     when:
-      visible: "Confirm Password"
+      visible: 'Skip onboarding'
     commands:
-      - tapOn: "Enter account password"
-      - inputText: "${E2E_PASSWORD}"
-      - tapOn: "Authorize"
-- assertVisible: "Transfer Sent"
-- tapOn: "Done"
+      - tapOn: 'Skip onboarding'
 
-# 4. Check Activity Tab
-- tapOn: "Activity"
-- assertVisible: "Activity"
-- assertVisible: "Transfer out"
+# 1. Sign in
+- assertVisible: 'Welcome back'
+- tapOn: 'Email'
+- inputText: 'customer1@davaobank.ph'
+- tapOn: 'Password'
+- inputText: '${E2E_PASSWORD}'
+- tapOn: 'Sign in'
 
-# 5. Pay a Demo Biller
-- tapOn: "Home"
-- tapOn: "Pay Bills"
-- assertVisible: "Pay Bills"
-- tapOn: "Davao Light & Power Co."
-- assertVisible: "Account Details"
-- tapOn: "Account Number (10 digits)"
-- inputText: "1234567890"
-- tapOn: "Continue"
-- assertVisible: "Enter Amount"
-- tapOn: "₱1,000"
-- tapOn: "Continue"
-- assertVisible: "Payment Schedule"
-- tapOn: "Pay Now"
-- tapOn: "Review Payment"
-- assertVisible: "Review Payment"
-- tapOn: "Authorize Bill Payment"
+# Verify Home screen & Phase 7D My accounts navigation
+- assertVisible: 'AVAILABLE BALANCE'
+- assertVisible: 'Recent activity'
+- tapOn: 'Available balance, see My accounts'
+- assertVisible: 'My accounts'
+- assertVisible: 'COMBINED BALANCE'
+- tapOn: 'Back'
+- assertVisible: 'AVAILABLE BALANCE'
+
+# 2. Add money (Deposit)
+- tapOn: 'Add money'
+- assertVisible: 'Add money'
 - runFlow:
     when:
-      visible: "Confirm Password"
+      visible: 'Add to'
     commands:
-      - tapOn: "Enter account password"
-      - inputText: "${E2E_PASSWORD}"
-      - tapOn: "Authorize"
-- assertVisible: "Payment Successful"
-- tapOn: "Done"
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn: '₱500'
+- tapOn: 'Continue'
+- assertVisible: "You're adding"
+- tapOn: 'Add ₱500.00'
+- assertVisible: 'Money added'
+- tapOn: 'Done'
 
-# 6. Schedule a Recurring Bill
-- tapOn: "Pay Bills"
-- tapOn: "Davao Light & Power Co."
-- tapOn: "Account Number (10 digits)"
-- inputText: "1234567890"
-- tapOn: "Continue"
-- tapOn: "₱500"
-- tapOn: "Continue"
-- tapOn: "Recurring"
-- tapOn: "Review Payment"
-- tapOn: "Authorize Scheduled Bill"
+# 3. Send money (Transfer) to another Davao Bank account
+- tapOn: 'Transfer'
+- assertVisible: 'Send money'
 - runFlow:
     when:
-      visible: "Confirm Password"
+      visible: 'Send from'
     commands:
-      - tapOn: "Enter account password"
-      - inputText: "${E2E_PASSWORD}"
-      - tapOn: "Authorize"
-- assertVisible: "Payment Scheduled"
-- tapOn: "Done"
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn: 'Other account'
+- tapOn: 'Account number'
+- inputText: '1020000002'
+- tapOn: 'Continue'
+- tapOn: '₱500'
+- tapOn: 'Continue'
+- assertVisible: "You're sending"
+- tapOn: 'Send ₱500.00'
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- runFlow:
+    when:
+      visible: 'Authenticator code'
+    commands:
+      - tapOn: 'Authenticator code'
+      - inputText: '${E2E_TOTP_CODE}'
+- assertVisible: 'Transfer sent'
+- tapOn: 'Done'
 
-# 7. Sign Out
-- tapOn: "Profile"
-- assertVisible: "Juan dela Cruz"
-- tapOn: "Sign Out"
-- assertVisible: "Sign In"
+# 4. Check Activity tab (FloatingTabBar)
+- tapOn: 'Activity'
+- assertVisible: 'Activity'
+- assertVisible:
+    text: 'Sent to •• .*'
+    regex: true
+
+# 5. Pay a seeded demo biller
+- tapOn: 'Home'
+- tapOn: 'Pay bills'
+- assertVisible: 'Pay bills'
+- runFlow:
+    when:
+      visible: 'Pay from'
+    commands:
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn: 'Mindanao Power Co. (demo)'
+- tapOn: 'Customer Account No.'
+- inputText: '1234567890'
+- tapOn: 'Continue'
+- tapOn: '₱1,000'
+- tapOn: 'Now'
+- tapOn: 'Continue'
+- assertVisible: "You're paying"
+- tapOn: 'Pay ₱1,000.00'
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- runFlow:
+    when:
+      visible: 'Authenticator code'
+    commands:
+      - tapOn: 'Authenticator code'
+      - inputText: '${E2E_TOTP_CODE}'
+- assertVisible: 'Bill paid'
+- tapOn: 'Done'
+
+# 6. Schedule a recurring demo bill
+- tapOn: 'Pay bills'
+- runFlow:
+    when:
+      visible: 'Pay from'
+    commands:
+      - tapOn:
+          text: 'Savings.*'
+          regex: true
+- tapOn: 'Mindanao Power Co. (demo)'
+- tapOn: 'Customer Account No.'
+- inputText: '1234567890'
+- tapOn: 'Continue'
+- tapOn: '₱500'
+- tapOn: 'Recurring'
+- tapOn: 'Continue'
+- tapOn: 'Schedule ₱500.00'
+- runFlow:
+    when:
+      visible: 'Account Password'
+    commands:
+      - tapOn: 'Account Password'
+      - inputText: '${E2E_PASSWORD}'
+      - tapOn: 'Authorize'
+- runFlow:
+    when:
+      visible: 'Authenticator code'
+    commands:
+      - tapOn: 'Authenticator code'
+      - inputText: '${E2E_TOTP_CODE}'
+- assertVisible:
+    text: 'Bill payment scheduled.*'
+    regex: true
+- tapOn: 'Done'
+
+# 7. More services hub smoke check from Home
+- tapOn: 'More services'
+- assertVisible: 'More services'
+- assertVisible: 'Service requests'
+- assertVisible: 'Branch appointments'
+- tapOn: 'Back'
+
+# 8. Sign out via Profile confirmation sheet
+- tapOn: 'Profile'
+- assertVisible: 'Profile'
+- tapOn: 'Sign out'
+- assertVisible: 'Cancel'
+- tapOn:
+    text: 'Sign out'
+    index: 1
+- assertVisible: 'Welcome back'

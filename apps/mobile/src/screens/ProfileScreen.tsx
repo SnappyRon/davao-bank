@@ -7,6 +7,7 @@ import {
   Info,
   LogOut,
   ChevronRight,
+  Shield,
   ShieldCheck,
   CheckCircle2,
   Users,
@@ -17,6 +18,7 @@ import {
   ScanFace,
   KeyRound,
   EyeOff,
+  LayoutGrid,
 } from 'lucide-react-native';
 import {
   colors,
@@ -388,6 +390,13 @@ export function ProfileScreen({
               title="Statements"
               onPress={() => navigation.navigate('ExportStatement')}
             />
+            <ListHairline />
+            <SettingsRow
+              icon={<LayoutGrid size={iconSize} color={colors.primary} />}
+              title="More services"
+              subtitle="Simulation — tools, requests and calculators"
+              onPress={() => navigation.navigate('MoreServices')}
+            />
           </GroupedList>
         </View>
 
@@ -395,6 +404,13 @@ export function ProfileScreen({
         <View style={styles.section}>
           <SectionTitle>Security</SectionTitle>
           <GroupedList testID="profile-group-security">
+            <SettingsRow
+              icon={<Shield size={iconSize} color={colors.primary} />}
+              title="Bantay security center"
+              subtitle="Daily transfer limit & protections"
+              onPress={() => navigation.navigate('BantaySecurity')}
+            />
+            <ListHairline />
             <SettingsRow
               icon={<ShieldCheck size={iconSize} color={colors.primary} />}
               title="Two-step verification"

@@ -5,7 +5,11 @@ declare const __DEV__: boolean | undefined;
 export const RECEIPT_NOT_FOUND_MESSAGE =
   'Receipt unavailable. This transaction could not be found.';
 
-export type UserMessageContext = 'money' | 'load';
+/** Single canonical BANK_PAUSED notice, from the frozen trust spec §2.1. */
+export const BANK_PAUSED_MESSAGE =
+  'Davao Bank is checking an issue across the app. Outgoing money is paused for everyone. Your balance is unchanged. We will never ask you to move money.';
+
+export type UserMessageContext = 'money' | 'load' | 'account';
 
 /**
  * Maps raw backend or Supabase errors to friendly, safe, user-facing copy.
@@ -23,7 +27,11 @@ export function toUserMessage(
   let availableBalance: string | number | undefined;
   let context: UserMessageContext = 'money';
 
-  if (availableBalanceOrContext === 'load' || availableBalanceOrContext === 'money') {
+  if (
+    availableBalanceOrContext === 'load' ||
+    availableBalanceOrContext === 'money' ||
+    availableBalanceOrContext === 'account'
+  ) {
     context = availableBalanceOrContext;
   } else if (
     typeof availableBalanceOrContext === 'object' &&
@@ -43,12 +51,14 @@ export function toUserMessage(
   if (contextArg) {
     context = contextArg;
   }
+  const errorCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
   const rawMsg =
     typeof error === 'string'
       ? error
-      : (error as any)?.message ||
-        (error as any)?.error_description ||
-        (error as any)?.details ||
+      : `${errorCode} ${(error as any)?.message || (error as any)?.error_description || (error as any)?.details || ''}`.trim() ||
         String(error || '');
 
   if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -56,10 +66,20 @@ export function toUserMessage(
   }
 
   const lower = rawMsg.toLowerCase();
+  if (lower.includes('account locked')) {
+    return 'Your account is locked. Unlock it in Bantay to send money.';
+  }
+  if (lower.includes('confirmation required')) {
+    return 'Confirm this payment in Bantay to continue. Nothing has been sent.';
+  }
   if (lower.includes('step_up_not_enrolled'))
     return 'Set up two-step verification in Profile before sending money.';
   if (lower.includes('step_up_required') || lower.includes('step_up_expired'))
     return 'Enter the 6-digit code from your authenticator app to continue.';
+  // Bank-wide pause guard. Fixed, app-owned copy; never a generated promise.
+  if (lower.includes('bank_paused') || lower.includes('transfers are paused')) {
+    return BANK_PAUSED_MESSAGE;
+  }
 
   if (lower.includes('insufficient funds')) {
     if (typeof availableBalance === 'number') {
@@ -135,12 +155,17 @@ export function toUserMessage(
   }
 
   if (lower.includes('failed to fetch') || lower.includes('network request failed')) {
-    return context === 'load'
-      ? 'You appear to be offline.'
-      : 'You appear to be offline. Nothing was sent.';
+    if (context === 'load') {
+      return 'You appear to be offline.';
+    }
+    if (context === 'account') {
+      return 'You appear to be offline. Check your connection and try again.';
+    }
+    return 'You appear to be offline. Nothing was sent.';
   }
 
-  return context === 'load'
-    ? 'Something went wrong. Try again.'
-    : 'Something went wrong. No money was sent. Try again.';
+  if (context === 'load' || context === 'account') {
+    return 'Something went wrong. Try again.';
+  }
+  return 'Something went wrong. No money was sent. Try again.';
 }

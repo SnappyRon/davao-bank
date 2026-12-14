@@ -3,15 +3,22 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Platform,
   AccessibilityInfo,
-  KeyboardAvoidingView,
   Keyboard,
+  type KeyboardEvent,
+  type StyleProp,
   type ViewStyle,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
+  type LayoutChangeEvent,
 } from 'react-native';
+import Reanimated, {
+  useAnimatedKeyboard,
+  useAnimatedStyle,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
 import { ChevronLeft } from 'lucide-react-native';
@@ -36,9 +43,22 @@ export interface FeatureScreenProps {
   trailingAction?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  style?: ViewStyle;
-  contentContainerStyle?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
   refreshControl?: React.ReactElement;
+  /**
+   * Optional ref forwarded to the inner body ScrollView so a host screen can
+   * programmatically scroll to a section (e.g. the FX converter).
+   */
+  scrollViewRef?: React.RefObject<ScrollViewInstance | null>;
+  /** Host test id for the body ScrollView (chat uses it for auto-scroll checks). */
+  scrollViewTestID?: string;
+  /** Host scroll listener, invoked after the shared header-border update. */
+  onScrollViewScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Measured height of the sticky footer, for hosts that need dynamic clearance. */
+  footerOnLayout?: (event: LayoutChangeEvent) => void;
+  /** Host test id for the sticky footer wrapper. */
+  footerTestID?: string;
   /**
    * Receives this screen's back handler so a host `Modal` can route
    * `onRequestClose` (Android back) through the same single guard.
@@ -49,6 +69,9 @@ export interface FeatureScreenProps {
 const DISCARD_TITLE = 'Discard changes?';
 const DISCARD_MESSAGE =
   'You have unsaved details. Are you sure you want to discard them?';
+
+export const STILL_WORKING_DELAY_MS = 2000;
+export const STILL_WORKING_MESSAGE = "Still working — don't close the app.";
 
 export function FeatureScreen({
   title,
@@ -66,6 +89,11 @@ export function FeatureScreen({
   contentContainerStyle,
   refreshControl,
   backHandlerRef,
+  scrollViewRef,
+  scrollViewTestID,
+  onScrollViewScroll,
+  footerOnLayout,
+  footerTestID,
 }: FeatureScreenProps) {
   const { showConfirmation, confirmSheet } = useConfirmSheet();
   const confirmDiscard = (onDiscard: () => void) =>
@@ -95,6 +123,10 @@ export function FeatureScreen({
 
   const [scrolled, setScrolled] = useState(false);
   const [reduceTransparency, setReduceTransparency] = useState(false);
+  const [stillWorking, setStillWorking] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [measuredFooterHeight, setMeasuredFooterHeight] = useState(FOOTER_CLEARANCE);
+  const keyboard = useAnimatedKeyboard();
 
   useEffect(() => {
     AccessibilityInfo.isReduceTransparencyEnabled().then(setReduceTransparency);
@@ -106,6 +138,48 @@ export function FeatureScreen({
       sub?.remove();
     };
   }, []);
+
+  // Reanimated owns the smooth composer movement. JS state mirrors the final
+  // height so the scroll view can reserve room and drop the home-indicator
+  // padding while the keyboard is up.
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = (event: KeyboardEvent) =>
+      setKeyboardHeight(event.endCoordinates.height);
+    const onHide = () => setKeyboardHeight(0);
+    const showSub = Keyboard.addListener(showEvent, onShow);
+    const hideSub = Keyboard.addListener(hideEvent, onHide);
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isProcessing) {
+      setStillWorking(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setStillWorking(true);
+      AccessibilityInfo.announceForAccessibility(STILL_WORKING_MESSAGE);
+    }, STILL_WORKING_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [isProcessing]);
+
+  useEffect(() => {
+    if (typeof navigation?.setOptions === 'function') {
+      navigation.setOptions({ gestureEnabled: !isProcessing });
+    }
+    return () => {
+      if (typeof navigation?.setOptions === 'function') {
+        navigation.setOptions({ gestureEnabled: true });
+      }
+    };
+  }, [isProcessing, navigation]);
 
   // Two paths, one guard each (never both):
   // - `onBack` passed: the screen is hosted by a Modal (or closes itself).
@@ -144,7 +218,26 @@ export function FeatureScreen({
     const y = e.nativeEvent.contentOffset.y;
     if (y > 10 && !scrolled) setScrolled(true);
     else if (y <= 10 && scrolled) setScrolled(false);
+    onScrollViewScroll?.(e);
   };
+
+  const onFooterLayout = (event: LayoutChangeEvent) => {
+    setMeasuredFooterHeight(event.nativeEvent.layout.height);
+    footerOnLayout?.(event);
+  };
+
+  const footerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -keyboard.height.value }],
+  }));
+
+  const hasFooter = Boolean(footer || stillWorking);
+  const listBottomInset = hasFooter
+    ? measuredFooterHeight + keyboardHeight
+    : keyboardHeight > 0
+      ? spacing.xl + keyboardHeight
+      : spacing.xl + insets.bottom;
+  const footerBottomInset =
+    keyboardHeight > 0 ? 0 : Math.max(insets.bottom, spacing.base);
 
   const stepLabel =
     step !== undefined && stepCount !== undefined
@@ -162,7 +255,7 @@ export function FeatureScreen({
         ]}
       >
         {scrolled &&
-          (reduceTransparency ? (
+          (reduceTransparency || Platform.OS === 'android' ? (
             <View style={[StyleSheet.absoluteFill, styles.solidHeaderBackground]} />
           ) : (
             <BlurView
@@ -185,7 +278,7 @@ export function FeatureScreen({
               Keyboard.dismiss();
             }}
             onPress={handleBack}
-            style={[styles.backButton, isProcessing && { opacity: 0.3 }]}
+            style={[styles.backButton, isProcessing && styles.backButtonDisabled]}
             hitSlop={spacing.sm}
           >
             <ChevronLeft size={24} color={colors.ink} />
@@ -216,22 +309,19 @@ export function FeatureScreen({
         </ScrollView>
       </View>
 
-      {/* Body with keyboard avoidance */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardContainer}
-      >
+      {/* Body: the footer is translated by Reanimated's keyboard height, while
+          the list reserves that same height so the newest line stays visible. */}
+      <View style={styles.keyboardContainer}>
         <ScrollView
+          ref={scrollViewRef}
+          testID={scrollViewTestID}
           style={styles.scrollView}
           contentContainerStyle={[
             styles.scrollContent,
-            {
-              paddingBottom: footer
-                ? FOOTER_CLEARANCE + insets.bottom
-                : spacing.xl + insets.bottom,
-            },
+            { paddingBottom: listBottomInset },
             contentContainerStyle,
           ]}
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScroll={onScroll}
           scrollEventThrottle={16}
@@ -241,17 +331,26 @@ export function FeatureScreen({
         </ScrollView>
 
         {/* Sticky Footer */}
-        {footer ? (
-          <View
-            style={[
-              styles.footer,
-              { paddingBottom: Math.max(insets.bottom, spacing.base) },
-            ]}
+        {hasFooter ? (
+          <Reanimated.View
+            testID={footerTestID}
+            onLayout={onFooterLayout}
+            style={[styles.footer, { paddingBottom: footerBottomInset }, footerStyle]}
           >
+            {stillWorking ? (
+              <Text
+                variant="caption"
+                color={colors.textSecondary}
+                align="center"
+                accessibilityLiveRegion="polite"
+              >
+                {STILL_WORKING_MESSAGE}
+              </Text>
+            ) : null}
             {footer}
-          </View>
+          </Reanimated.View>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
 
       {confirmSheet}
 
@@ -293,6 +392,9 @@ const styles = StyleSheet.create({
     minHeight: size.touch,
     minWidth: size.touch,
   },
+  backButtonDisabled: {
+    opacity: 0.3,
+  },
   backLabel: {
     marginLeft: spacing.xs,
   },
@@ -326,6 +428,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
+    gap: spacing.sm,
     paddingHorizontal: spacing.screenSide,
     paddingTop: spacing.base,
     backgroundColor: colors.canvas,

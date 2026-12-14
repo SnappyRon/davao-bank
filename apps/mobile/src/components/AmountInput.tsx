@@ -52,22 +52,29 @@ export function AmountInput({
     onChangeText(formatAmountGrouping(raw));
   };
 
+  const errorId = React.useId ? React.useId() : undefined;
+
   return (
     <View style={[styles.container, style]}>
       {label ? (
         <View style={styles.headerRow}>
-          <Text variant="label" color={colors.textSecondary}>
+          <Text variant="label" color={colors.textSecondary} maxFontSizeMultiplier={1.4}>
             {label}
           </Text>
           {availableBalanceCentavos !== undefined ? (
-            <Text variant="caption" color={colors.textMuted} tabularNums>
+            <Text
+              variant="caption"
+              color={colors.textMuted}
+              tabularNums
+              maxFontSizeMultiplier={1.4}
+            >
               Available: ₱
               {(availableBalanceCentavos / 100).toLocaleString('en-PH', {
                 minimumFractionDigits: 2,
               })}
             </Text>
           ) : helperText ? (
-            <Text variant="caption" color={colors.textMuted}>
+            <Text variant="caption" color={colors.textMuted} maxFontSizeMultiplier={1.4}>
               {helperText}
             </Text>
           ) : null}
@@ -81,7 +88,12 @@ export function AmountInput({
           Boolean(error) && styles.inputBoxError,
         ]}
       >
-        <Text variant="amount" color={colors.ink} style={styles.currencyPrefix}>
+        <Text
+          variant="amount"
+          color={colors.ink}
+          style={styles.currencyPrefix}
+          maxFontSizeMultiplier={1.4}
+        >
           ₱
         </Text>
         <TextInput
@@ -93,11 +105,21 @@ export function AmountInput({
           placeholderTextColor={colors.textMuted}
           keyboardType="decimal-pad"
           style={styles.textInput}
+          accessibilityLabel={label}
+          accessibilityHint={error ? `Error: ${error}` : helperText || undefined}
+          maxFontSizeMultiplier={1.4}
         />
       </View>
 
       {error ? (
-        <Text variant="caption" color={colors.redText} style={styles.errorText}>
+        <Text
+          variant="caption"
+          color={colors.redText}
+          style={styles.errorText}
+          accessibilityRole="alert"
+          maxFontSizeMultiplier={1.4}
+          nativeID={errorId}
+        >
           {error}
         </Text>
       ) : null}
@@ -119,6 +141,7 @@ export function AmountInput({
                 color={colors.primary}
                 tabularNums
                 style={styles.chipText}
+                maxFontSizeMultiplier={1.4}
               >
                 ₱{chipAmount.toLocaleString()}
               </Text>

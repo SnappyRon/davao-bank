@@ -5,7 +5,6 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, StyleSheet, FlatList, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
   Bell,
@@ -31,6 +30,17 @@ import {
   type TransactionHistoryItem,
 } from '@davao-bank/shared';
 import { supabase } from '../lib/supabase';
+import { reportNetworkResult } from '../lib/networkStatus';
+import {
+  BANTAY_PROTECTIVE_LOCK_NOTIFICATION_TYPE,
+  PROTECTIVE_FREEZE_TITLE,
+} from '../utils/protectiveFreeze';
+import {
+  BANK_INCIDENT_END_NOTIFICATION_TYPES,
+  BANK_INCIDENT_INBOX,
+  BANK_INCIDENT_START_NOTIFICATION_TYPES,
+  isBankIncidentNotificationType,
+} from '../utils/incidentCopy';
 import {
   Screen,
   Text,
@@ -48,12 +58,21 @@ import {
 
 const UNREAD_DOT_SIZE = 8;
 const HEADER_ICON_SIZE = 18;
-const EMPTY_ICON_SIZE = 36;
 const SKELETON_ROWS = 3;
 
 interface InboxScreenProps {
   onUnreadCountChange?: (count: number) => void;
 }
+
+const isIncidentStart = (type: string | null | undefined): boolean =>
+  BANK_INCIDENT_START_NOTIFICATION_TYPES.includes(
+    type as (typeof BANK_INCIDENT_START_NOTIFICATION_TYPES)[number]
+  );
+
+const isIncidentEnd = (type: string | null | undefined): boolean =>
+  BANK_INCIDENT_END_NOTIFICATION_TYPES.includes(
+    type as (typeof BANK_INCIDENT_END_NOTIFICATION_TYPES)[number]
+  );
 
 /** Sentence-case titles (Wording table: Money sent / Transfer reversed / …). */
 const TYPE_TITLES: Record<string, string> = {
@@ -71,14 +90,23 @@ const TYPE_TITLES: Record<string, string> = {
   payment_request_declined: 'Request declined',
   scheduled_payment_failed: 'Scheduled payment failed',
   scheduled_payment_cancelled: 'Scheduled payment cancelled',
+  [BANTAY_PROTECTIVE_LOCK_NOTIFICATION_TYPE]: PROTECTIVE_FREEZE_TITLE,
 };
 
 export function notificationTitle(type: string | null): string {
+  if (isIncidentStart(type)) return BANK_INCIDENT_INBOX.start.title;
+  if (isIncidentEnd(type)) return BANK_INCIDENT_INBOX.end.title;
   return (type && TYPE_TITLES[type]) || 'Account update';
 }
 
 function notificationIcon(type: string | null): { icon: React.ReactNode; bg: string } {
   const t = type ?? '';
+  if (isBankIncidentNotificationType(t)) {
+    return {
+      icon: <ShieldAlert size={LIST_ICON_SIZE} color={colors.redText} />,
+      bg: colors.tintRed,
+    };
+  }
   if (t === 'transfer_in') {
     return {
       icon: <ArrowDownLeft size={LIST_ICON_SIZE} color={colors.primary} />,
@@ -133,6 +161,12 @@ function notificationIcon(type: string | null): { icon: React.ReactNode; bg: str
       bg: colors.tintBlue,
     };
   }
+  if (t === BANTAY_PROTECTIVE_LOCK_NOTIFICATION_TYPE) {
+    return {
+      icon: <ShieldAlert size={LIST_ICON_SIZE} color={colors.redText} />,
+      bg: colors.tintRed,
+    };
+  }
   if (t.startsWith('account_')) {
     return {
       icon: <ShieldAlert size={LIST_ICON_SIZE} color={colors.redText} />,
@@ -172,6 +206,11 @@ function formatNotificationTime(iso: string, now = new Date()): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/* eslint-disable @typescript-eslint/no-require-imports */
+const duriEmptyIllustration = require('../../assets/illustrations/duri-empty-state.png');
+const duriErrorIllustration = require('../../assets/illustrations/duri-error-state.png');
+/* eslint-enable @typescript-eslint/no-require-imports */
+
 export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
@@ -189,6 +228,7 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
     const loadId = ++loadIdRef.current;
     try {
       const { data, error: loadError } = await fetchNotifications(supabase);
+      reportNetworkResult(loadError);
       if (loadId !== loadIdRef.current) return;
       if (loadError || !data) {
         setError(toUserMessage(loadError ?? 'Inbox could not be loaded.', 'load'));
@@ -198,6 +238,7 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
       setLoaded(true);
       setNotifications(data);
     } catch (err) {
+      reportNetworkResult(err);
       if (loadId === loadIdRef.current) setError(toUserMessage(err, 'load'));
     } finally {
       if (loadId === loadIdRef.current) {
@@ -266,9 +307,13 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
 
         if (!updateError) {
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+          toast.show('All notifications marked as read');
+        } else {
+          toast.show(toUserMessage(updateError), 'error');
         }
       }
     } catch (err) {
+      toast.show(toUserMessage(err), 'error');
       console.warn('Error marking all notifications as read:', err);
     } finally {
       setMarkingAll(false);
@@ -308,6 +353,16 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
 
   const openNotification = (item: Notification) => {
     if (!item.read) void markAsRead(item.id);
+    // A bank-wide notice opens Bantay chat, never a money flow or unlock path.
+    if (isBankIncidentNotificationType(item.type)) {
+      navigation.navigate('BantayChat');
+      return;
+    }
+    // A protective freeze opens the Bantay security center, never a money flow.
+    if (item.type === BANTAY_PROTECTIVE_LOCK_NOTIFICATION_TYPE) {
+      navigation.navigate('BantaySecurity');
+      return;
+    }
     // Request notices open Payment requests on the matching tab (unchanged).
     if (item.type?.startsWith('payment_request_')) {
       const initialTab =
@@ -356,7 +411,9 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
         <EmptyState
           title="Inbox unavailable"
           description={error}
-          icon={<AlertCircle size={EMPTY_ICON_SIZE} color={colors.redText} />}
+          descriptionAccessibilityRole="alert"
+          illustration={duriErrorIllustration}
+          illustrationTestID="inbox-error-mascot"
           actionTitle="Try again"
           onAction={retry}
           refreshControl={refreshControl}
@@ -370,7 +427,8 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
         <EmptyState
           title="You're all caught up"
           description="Money updates, requests and account notices will show here."
-          icon={<Bell size={EMPTY_ICON_SIZE} color={colors.textMuted} />}
+          illustration={duriEmptyIllustration}
+          illustrationTestID="inbox-empty-mascot"
           refreshControl={refreshControl}
           style={{ paddingBottom: bottomClearance }}
         />
@@ -414,7 +472,12 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
               const title = notificationTitle(item.type);
               const time = formatNotificationTime(item.created_at);
               const { icon, bg } = notificationIcon(item.type);
-              const a11yLabel = [item.read ? null : 'Unread', title, item.message, time]
+              const message = isIncidentStart(item.type)
+                ? BANK_INCIDENT_INBOX.start.message
+                : isIncidentEnd(item.type)
+                  ? BANK_INCIDENT_INBOX.end.message
+                  : item.message;
+              const a11yLabel = [item.read ? null : 'Unread', title, message, time]
                 .filter(Boolean)
                 .join(', ');
               return (
@@ -444,7 +507,7 @@ export function InboxScreen({ onUnreadCountChange }: InboxScreenProps) {
                         color={colors.textSecondary}
                         numberOfLines={2}
                       >
-                        {item.message}
+                        {message}
                       </Text>
                     </View>
                     <View style={styles.trailing}>

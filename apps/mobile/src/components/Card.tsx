@@ -8,6 +8,7 @@ export interface CardProps {
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
   variant?: 'elevated' | 'flat' | 'primary' | 'subtle' | 'default';
+  /** When supplied, the card becomes one labelled accessibility stop. */
   accessibilityLabel?: string;
 }
 
@@ -16,7 +17,7 @@ export function Card({
   style,
   onPress,
   variant = 'flat',
-  accessibilityLabel = 'Card',
+  accessibilityLabel,
 }: CardProps) {
   const containerStyle = [
     styles.card,
@@ -30,7 +31,7 @@ export function Card({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={accessibilityLabel ?? 'Card'}
         feedbackType="scale"
         onPress={onPress}
         style={containerStyle}
@@ -40,7 +41,15 @@ export function Card({
     );
   }
 
-  return <View style={containerStyle}>{children}</View>;
+  return (
+    <View
+      accessible={Boolean(accessibilityLabel)}
+      accessibilityLabel={accessibilityLabel}
+      style={containerStyle}
+    >
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

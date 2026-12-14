@@ -3,6 +3,8 @@ import {
   withStepUpCleanup,
   requireStepUpMigration,
 } from './lib/step-up';
+
+import { TEST_CUSTOMER_A } from './lib/test-accounts';
 /**
  * Davao Bank — Phase 5 Stage E: FX Reference Rates Test Suite
  *
@@ -111,7 +113,7 @@ async function runStageETests() {
   console.log('[Live Checks] Authenticating Customer & Querying Live Rates...');
   const customerClient = createClient(SUPABASE_URL, ANON_KEY);
   const { data: authData, error: authErr } = await signInWithStepUp(customerClient, {
-    email: 'customer1@davaobank.ph',
+    email: TEST_CUSTOMER_A,
     password: TEST_PASSWORD,
   });
 
@@ -260,7 +262,10 @@ async function runStageETests() {
   const formattedUp = formatFXChange(0.152, 0.261);
   const formattedDown = formatFXChange(-0.082, -0.141);
   assert(
-    formattedUp.startsWith('+') && formattedDown.startsWith('−'),
+    formattedUp.startsWith('+') &&
+      formattedDown.startsWith('−') &&
+      formattedUp.includes('0.15') &&
+      formattedDown.includes('0.08'),
     `[Formatting-Sign] Explicitly renders +/- sign without relying on color alone (${formattedUp}, ${formattedDown})`
   );
 

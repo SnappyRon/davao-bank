@@ -1,12 +1,23 @@
 import React from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import {
   fetchAccountBalances,
   fetchTransactionHistory,
   fetchUserProfile,
   fetchHealthCheck,
+  fetchMyCards,
+  spacing,
   type AccountBalance,
+  type DigitalDebitCard,
 } from '@davao-bank/shared';
+import { KADA_SIZE } from '../components/FloatingKada';
 
 const mockNavigate = jest.fn();
 
@@ -44,11 +55,35 @@ jest.mock('react-native-safe-area-context', () => {
 // Per-table results for supabase.from(...) chains (requests, schedules, FX).
 const mockTables: Record<string, { data?: unknown; error: unknown; count?: number }> = {};
 
+const defaultSecuritySettings = {
+  daily_transfer_limit_centavos: 5_000_000,
+  spent_today_centavos: 0,
+  remaining_today_centavos: 5_000_000,
+  locked: false,
+};
+
+const mockRpc = jest.fn(async (_fn?: string, _params?: unknown) => ({
+  data: defaultSecuritySettings,
+  error: null,
+}));
+
+let mockFreeze = {
+  locked: false,
+  protective: false,
+  unlockAfter: null as string | null,
+  loading: false,
+  refresh: jest.fn(async () => undefined),
+};
+jest.mock('../hooks/useProtectiveFreeze', () => ({
+  useProtectiveFreeze: () => mockFreeze,
+}));
+
 jest.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
       getUser: jest.fn(async () => ({ data: { user: { id: 'usr-1' } } })),
     },
+    rpc: (fn: string, params?: unknown) => mockRpc(fn, params),
     from: (table: string) => {
       const result = mockTables[table] ?? { data: [], error: null, count: 0 };
       const builder: Record<string, unknown> = {};
@@ -77,6 +112,7 @@ jest.mock('@davao-bank/shared', () => {
     fetchAccountBalances: jest.fn(),
     fetchTransactionHistory: jest.fn(),
     fetchHealthCheck: jest.fn(),
+    fetchMyCards: jest.fn(),
   };
 });
 
@@ -108,6 +144,18 @@ const checking = account({
   balance: 50000,
 });
 
+const homeDebitCard: DigitalDebitCard = {
+  id: 'debit-1',
+  masked_last4: '0003',
+  expiry_month: 11,
+  expiry_year: 2029,
+  status: 'active',
+  online_purchases_enabled: true,
+  daily_limit_cents: 50000000,
+  remaining_card_day_spend_cents: 30000000,
+  linked_account_id: 'acc-1',
+};
+
 /** "YYYY-MM-DD" for `daysAgo` days before today (local time). */
 function isoDaysAgo(daysAgo: number): string {
   const d = new Date();
@@ -132,7 +180,18 @@ describe('HomeScreen (7B.1)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFreeze = {
+      locked: false,
+      protective: false,
+      unlockAfter: null,
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+    };
     mockHideBalance = false;
+    mockRpc.mockImplementation(async (_fn?: string, _params?: unknown) => ({
+      data: defaultSecuritySettings,
+      error: null,
+    }));
     for (const key of Object.keys(mockTables)) delete mockTables[key];
     jest.mocked(fetchUserProfile).mockResolvedValue({
       data: { id: 'usr-1', full_name: 'Juan Dela Cruz', status: 'active' },
@@ -141,6 +200,10 @@ describe('HomeScreen (7B.1)', () => {
     jest.mocked(fetchTransactionHistory).mockResolvedValue({ data: [], error: null });
     jest.mocked(fetchHealthCheck).mockResolvedValue({ data: null, error: null } as never);
     jest.mocked(fetchAccountBalances).mockResolvedValue({ data: [savings], error: null });
+    jest.mocked(fetchMyCards).mockResolvedValue({
+      data: { debit_cards: [homeDebitCard], credit_card: null, statements: [] },
+      error: null,
+    });
   });
 
   it('shows "Balance unavailable" with Try again, and no ₱0.00, when the balance load fails', async () => {
@@ -401,5 +464,147 @@ describe('HomeScreen (7B.1)', () => {
     });
     await waitFor(() => expect(fxCalls()).toBe(2));
     fromSpy.mockRestore();
+  });
+
+  describe('Bantay indicator (8F item 5)', () => {
+    it('shows one calm watching row under the balance and opens Bantay', async () => {
+      await render(<HomeScreen />);
+      await screen.findByText('₱12,345.67');
+
+      const chip = await screen.findByRole('button', {
+        name: 'Bantay is watching your account',
+      });
+      // One calm indicator row plus the Home-only floating Kada widget.
+      expect(
+        screen.getAllByRole('button', { name: 'Bantay is watching your account' })
+      ).toHaveLength(1);
+      expect(screen.getByTestId('floating-kada')).toBeTruthy();
+      await fireEvent.press(chip);
+      expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
+    });
+
+    it('replaces the old banner with one locked row', async () => {
+      mockRpc.mockImplementation(async (fn?: string) => ({
+        data: {
+          ...defaultSecuritySettings,
+          locked: fn === 'get_security_settings',
+        },
+        error: null,
+      }));
+
+      await render(<HomeScreen />);
+      await screen.findByText('₱12,345.67');
+      const chip = await screen.findByRole('button', {
+        name: 'Account locked — Unlock in Bantay',
+      });
+      expect(
+        screen.getAllByRole('button', { name: 'Account locked — Unlock in Bantay' })
+      ).toHaveLength(1);
+      await fireEvent.press(chip);
+      expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
+    });
+
+    it('shows the protective banner, disabled money tiles and the Kada bubble', async () => {
+      mockFreeze = { ...mockFreeze, locked: true, protective: true };
+
+      await render(<HomeScreen />);
+      await screen.findByText('₱12,345.67');
+
+      const banner = await screen.findByRole('alert', {
+        name: /Account frozen by Bantay\. Bantay froze your account/,
+      });
+      expect(banner).toBeTruthy();
+      expect(
+        screen.getByText(
+          /Bantay froze your account\. We froze your account to protect your money/
+        )
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: "Confirm it's me" }));
+      expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
+
+      const tiles = screen.getAllByRole('button', {
+        name: 'Bantay froze your account — check Bantay',
+      });
+      expect(tiles).toHaveLength(6);
+      for (const tile of tiles) {
+        expect(tile.props.accessibilityState).toMatchObject({ disabled: true });
+      }
+      mockNavigate.mockClear();
+      await fireEvent.press(tiles[0]);
+      expect(mockNavigate).not.toHaveBeenCalledWith('Transfer');
+
+      await fireEvent.press(screen.getByTestId('floating-kada'));
+      expect(
+        await screen.findByText(
+          /I froze your account to keep your money safe\. Tap to see what happened/
+        )
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/Bantay froze your account to protect your money\. Check Bantay/)
+      ).toBeTruthy();
+      expect(
+        screen.getAllByText(/Davao Bank will never ask you to move your money/).length
+      ).toBeGreaterThan(0);
+    });
+
+    it('shows a new-alert row when an open high security event exists', async () => {
+      mockTables.security_events = { data: [{ id: 'evt-high' }], error: null };
+
+      await render(<HomeScreen />);
+      await screen.findByText('₱12,345.67');
+      const chip = await screen.findByRole('button', {
+        name: 'Check Bantay: new alert',
+      });
+      expect(screen.queryByText('Bantay is watching your account')).toBeNull();
+      await fireEvent.press(chip);
+      expect(mockNavigate).toHaveBeenCalledWith('BantaySecurity');
+    });
+  });
+
+  it('shows More services without a Simulation badge and reserves the Kada lane', async () => {
+    await render(<HomeScreen />);
+    await screen.findByText('₱12,345.67');
+
+    const row = screen.getByTestId('home-more-services-row');
+    expect(row.props.accessibilityLabel).toBe(
+      'More services, FX converter, requests and calculators'
+    );
+    expect(screen.queryByText('Simulation')).toBeNull();
+    expect(row.props.style).toEqual(
+      expect.objectContaining({ paddingRight: KADA_SIZE + spacing.base })
+    );
+  });
+
+  it('shows a compact My cards row with the debit last 4 and opens Cards', async () => {
+    await render(<HomeScreen />);
+    await screen.findByText('₱12,345.67');
+
+    const row = screen.getByTestId('home-my-cards-row');
+    expect(row.props.style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(within(row).getByText('My cards')).toBeTruthy();
+    expect(within(row).getByText('Debit •• 0003')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'My cards, debit ending 0003' })
+    ).toBeTruthy();
+
+    await fireEvent.press(row);
+    expect(mockNavigate).toHaveBeenCalledWith('Cards');
+  });
+
+  it('keeps the My cards row when the card backend is unavailable', async () => {
+    jest.mocked(fetchMyCards).mockResolvedValueOnce({
+      data: null,
+      error: 'permission denied for function get_my_cards',
+    });
+
+    await render(<HomeScreen />);
+    await screen.findByText('₱12,345.67');
+
+    const row = screen.getByTestId('home-my-cards-row');
+    expect(within(row).getByText('Cards, controls and statements')).toBeTruthy();
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+
+    await fireEvent.press(row);
+    expect(mockNavigate).toHaveBeenCalledWith('Cards');
   });
 });

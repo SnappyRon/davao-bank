@@ -1,4 +1,4 @@
-import { toUserMessage } from '../utils/errors';
+import { BANK_PAUSED_MESSAGE, toUserMessage } from '../utils/errors';
 import { typeLabel } from '../utils/transactions';
 
 describe('toUserMessage error sanitizer', () => {
@@ -50,6 +50,20 @@ describe('toUserMessage error sanitizer', () => {
     );
   });
 
+  it('maps Phase 8 Bantay guard errors to safe copy', () => {
+    expect(toUserMessage('Account locked')).toBe(
+      'Your account is locked. Unlock it in Bantay to send money.'
+    );
+    expect(toUserMessage('Confirmation required')).toBe(
+      'Confirm this payment in Bantay to continue. Nothing has been sent.'
+    );
+  });
+
+  it('maps the bank-wide pause guard to calm customer copy', () => {
+    expect(toUserMessage('BANK_PAUSED')).toBe(BANK_PAUSED_MESSAGE);
+    expect(toUserMessage('db error: BANK_PAUSED constraint')).toBe(BANK_PAUSED_MESSAGE);
+  });
+
   it('omits money-sending copy when context is "load"', () => {
     expect(toUserMessage('Network request failed', 'load')).toBe(
       'You appear to be offline.'
@@ -64,6 +78,23 @@ describe('toUserMessage error sanitizer', () => {
     expect(toUserMessage('psql error: foreign key constraint violation')).toBe(
       'Something went wrong. No money was sent. Try again.'
     );
+  });
+
+  it('omits money copy when context is "account"', () => {
+    expect(toUserMessage('Network request failed', 'account')).toBe(
+      'You appear to be offline. Check your connection and try again.'
+    );
+    expect(toUserMessage('Failed to fetch', 'account')).toBe(
+      'You appear to be offline. Check your connection and try again.'
+    );
+    expect(toUserMessage('psql error: table not found', 'account')).toBe(
+      'Something went wrong. Try again.'
+    );
+    expect(toUserMessage('psql error: foreign key constraint violation', 'account')).toBe(
+      'Something went wrong. Try again.'
+    );
+    expect(toUserMessage('random backend error', 'account')).not.toContain('money');
+    expect(toUserMessage('Network request failed', 'account')).not.toContain('money');
   });
 });
 

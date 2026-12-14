@@ -2,10 +2,19 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
+import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
+import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 import { StepUpSetupLink } from '../components/StepUpSetupLink';
 import { retryStepUp } from '../utils/stepUpRetry';
 import { useTotpPrompt } from '../context/PasswordPromptContext';
+import { useRiskChallenge } from '../hooks/useRiskChallenge';
+import {
+  deriveScheduleRiskKey,
+  isConfirmationRequired,
+  resolveRiskTargetId,
+} from '../hooks/usePhase8Contracts';
 import { recoverTransfer, isUncertainTransferError } from '../utils/transferRecovery';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -39,6 +48,7 @@ import {
   AccountStep,
   AccountPickerSheet,
   formatAccountLabel,
+  useToast,
 } from '../components';
 import { commitButtonLabel } from '../utils/moneyFlow';
 import { useInFlightGuard } from '../hooks/useInFlightGuard';
@@ -55,8 +65,13 @@ type TransferStep = 'source' | 'recipient' | 'amount' | 'review' | 'success';
 // Never add Transfer to a React Navigation linking config: the davaobank app scheme matches QR payloads.
 export function TransferScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const toast = useToast();
   const onClose = () => navigation.goBack();
-  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts();
+  const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
+  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
+  );
   const route = useRoute<RouteProp<RootStackParamList, 'Transfer'>>();
   const {
     recipientAccount: initialRecipientAccount,
@@ -141,6 +156,7 @@ export function TransferScreen() {
   // continues to the step the prefill chose (amount or review).
   const afterSourceStepRef = useRef<TransferStep>('recipient');
   const guardMoneyAction = useInFlightGuard();
+  const { triggerChallenge, challengeSheet } = useRiskChallenge();
 
   // §0.9 Item 5: Regenerate idempotency key whenever payload changes (only before success)
   useEffect(() => {
@@ -232,7 +248,9 @@ export function TransferScreen() {
 
   // §0.9 Item 2: Confirmation before discarding flow with input on any step
   const hasInput =
-    Boolean(recipientAccountNumber || amountStr || reference) && step !== 'success';
+    Boolean(recipientAccountNumber || amountStr || reference) &&
+    step !== 'success' &&
+    !uncertain;
 
   const handleSelectOwnAccount = (acc: AccountBalance) => {
     setRecipientAccountNumber(acc.account_number);
@@ -338,6 +356,25 @@ export function TransferScreen() {
       setLoading(false);
 
       if (schedErr) {
+        if (isConfirmationRequired(schedErr)) {
+          // create_scheduled_transfer_to_number derives its key on the server
+          // as _schedule_risk_key(caller, 'transfer', to_account, amount, start_date).
+          const targetId = await resolveRiskTargetId(recipientAccountNumber);
+          triggerChallenge({
+            idempotencyKey: deriveScheduleRiskKey({
+              userId: selectedAccount.user_id,
+              kind: 'transfer',
+              targetId,
+              amount: centavos,
+              startDate: scheduledDate,
+            }),
+            amount: centavos,
+            toAccountId: targetId,
+            onRetry: () => executeScheduledTransfer(centavos),
+            onCancel: () => setErrorMessage('Not authorized. Nothing was sent.'),
+          });
+          return;
+        }
         setScheduledError(schedErr);
         setErrorMessage(toUserMessage(schedErr.message, selectedAccount?.balance));
       } else {
@@ -374,6 +411,16 @@ export function TransferScreen() {
     setLoading(false);
 
     if (error) {
+      if (isConfirmationRequired(error)) {
+        triggerChallenge({
+          idempotencyKey,
+          amount: centavos,
+          toAccountNumber: recipientAccountNumber,
+          onRetry: () => executeServerTransfer(centavos),
+          onCancel: () => setErrorMessage('Not authorized. Nothing was sent.'),
+        });
+        return;
+      }
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } catch {
@@ -450,25 +497,59 @@ export function TransferScreen() {
 
   const commitAction = timing === 'now' ? 'send' : 'schedule';
 
-  const footer =
-    step === 'amount' ? (
-      <Button title="Continue" onPress={handleNextFromAmount} />
-    ) : step === 'review' ? (
+  const footer = uncertain ? (
+    <View style={styles.uncertainActions}>
       <Button
-        title={commitButtonLabel(commitAction, centavosAmount, loading)}
-        onPress={() => void guardMoneyAction(handleConfirmTransfer)}
+        title="Check status"
         loading={loading}
+        onPress={() =>
+          void guardMoneyAction(async () => {
+            setLoading(true);
+            await executeServerTransfer(centavosAmount);
+          })
+        }
       />
-    ) : undefined;
+      <Button
+        title="Done"
+        variant="secondary"
+        disabled={loading}
+        onPress={() => {
+          toast.show('Check Activity to confirm your transfer status', 'info');
+          navigation.goBack();
+        }}
+      />
+    </View>
+  ) : step === 'amount' ? (
+    <Button title="Continue" onPress={handleNextFromAmount} />
+  ) : step === 'review' ? (
+    <Button
+      title={commitButtonLabel(commitAction, centavosAmount, loading)}
+      onPress={() => void guardMoneyAction(handleConfirmTransfer)}
+      loading={loading}
+    />
+  ) : undefined;
 
   const accountsReady =
     firstStepDecided && !accountsLoading && !accountError && accounts.length > 0;
+
+  if (incident.active || freeze.protective) {
+    return (
+      <FeatureScreen title="Send money">
+        <FrozenMoneyGate
+          freeze={freeze}
+          bankIncidentActive={incident.active}
+          onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
+        />
+      </FeatureScreen>
+    );
+  }
 
   return (
     <FeatureScreen
       stepCount={step === 'success' ? undefined : inputSteps.length}
       isDirty={hasInput}
-      isProcessing={loading || uncertain}
+      isProcessing={loading}
       step={stepIndex >= 0 ? stepIndex + 1 : undefined}
       onPrevStep={() => {
         setErrorMessage(null);
@@ -628,6 +709,7 @@ export function TransferScreen() {
         onClose={() => setAccountPickerOpen(false)}
         title="Send from"
       />
+      {challengeSheet}
     </FeatureScreen>
   );
 }
@@ -636,6 +718,9 @@ const styles = StyleSheet.create({
   container: {
     paddingBottom: spacing.xl,
     gap: spacing.base,
+  },
+  uncertainActions: {
+    gap: spacing.sm,
   },
   errorCard: {
     flexDirection: 'row',

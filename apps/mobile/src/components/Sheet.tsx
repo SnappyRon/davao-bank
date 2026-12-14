@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  Image,
   Modal,
   View,
   StyleSheet,
@@ -13,6 +14,8 @@ import {
   type LayoutChangeEvent,
   type Text as RNText,
   type ViewStyle,
+  type ImageSourcePropType,
+  type ImageStyle,
   TouchableWithoutFeedback,
 } from 'react-native';
 import Animated, {
@@ -30,6 +33,7 @@ import {
   GestureHandlerRootView,
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import { X } from 'lucide-react-native';
 import { colors, elevation, motion, radius, size, spacing } from '@davao-bank/shared';
 import { easing } from '../theme/easing';
@@ -61,6 +65,9 @@ export interface SheetProps {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  /** Decorative header art; the title remains the accessible label. */
+  titleImage?: ImageSourcePropType;
+  titleImageStyle?: ImageStyle;
   step?: number;
   stepCount?: number;
   dismissible?: boolean;
@@ -74,6 +81,8 @@ export function Sheet({
   visible,
   onClose,
   title,
+  titleImage,
+  titleImageStyle,
   step,
   stepCount,
   dismissible = true,
@@ -91,11 +100,23 @@ export function Sheet({
   // animation ends, so the sheet can slide down and the scrim fade out.
   const [modalVisible, setModalVisible] = useState(visible);
   const [iosKeyboardVisible, setIosKeyboardVisible] = useState(false);
+  const [reduceTransparency, setReduceTransparency] = useState(false);
   const shownRef = useRef(false);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const titleRef = useRef<React.ComponentRef<typeof RNText>>(null);
   const [swipeRelease, setSwipeRelease] = useState(0);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceTransparencyEnabled().then(setReduceTransparency);
+    const sub = AccessibilityInfo.addEventListener(
+      'reduceTransparencyChanged',
+      setReduceTransparency
+    );
+    return () => {
+      sub?.remove();
+    };
+  }, []);
 
   // 0 = closed, 1 = open. The scrim and the sheet run on separate timings.
   const scrimProgress = useSharedValue(0);
@@ -299,6 +320,9 @@ export function Sheet({
           accessibilityViewIsModal
         >
           <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
+            {Platform.OS === 'ios' && !reduceTransparency ? (
+              <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
+            ) : null}
             <TouchableWithoutFeedback onPress={handleDismiss} accessible={false}>
               <View testID="sheet-backdrop" style={StyleSheet.absoluteFill} />
             </TouchableWithoutFeedback>
@@ -327,16 +351,27 @@ export function Sheet({
                             {stepLabel}
                           </Text>
                         ) : null}
-                        {title ? (
-                          <Text
-                            ref={titleRef}
-                            variant="title"
-                            color={colors.ink}
-                            accessibilityRole="header"
-                          >
-                            {title}
-                          </Text>
-                        ) : null}
+                        <View style={styles.titleRow}>
+                          {titleImage ? (
+                            <Image
+                              source={titleImage}
+                              style={[styles.titleImage, titleImageStyle]}
+                              accessible={false}
+                              resizeMode="contain"
+                            />
+                          ) : null}
+                          {title ? (
+                            <Text
+                              ref={titleRef}
+                              variant="title"
+                              color={colors.ink}
+                              accessibilityRole="header"
+                              style={styles.titleText}
+                            >
+                              {title}
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
 
                       <Pressable
@@ -437,6 +472,18 @@ const styles = StyleSheet.create({
   },
   titleBox: {
     flex: 1,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  titleImage: {
+    width: 32,
+    height: 32,
+  },
+  titleText: {
+    flexShrink: 1,
   },
   closeBtn: {
     width: size.touch,

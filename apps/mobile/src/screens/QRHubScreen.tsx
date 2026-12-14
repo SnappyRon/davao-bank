@@ -2,7 +2,10 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
 import { useFeatureAccounts } from '../hooks/useFeatureAccounts';
+import { useProtectiveFreeze } from '../hooks/useProtectiveFreeze';
+import { useBankIncident } from '../context/BankIncidentContext';
 import { AccountLoadStatus } from '../components/AccountLoadStatus';
+import { FrozenMoneyGate } from '../components/FrozenMoneyGate';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
@@ -18,7 +21,7 @@ import {
   toUserMessage,
 } from '@davao-bank/shared';
 import { supabase } from '../lib/supabase';
-import { FeatureScreen, Text, Pressable, ResultView } from '../components';
+import { FeatureScreen, Text, Pressable, ResultView, GuidanceTip } from '../components';
 import { useSettings } from '../context/SettingsContext';
 import {
   isConfirmedRejection,
@@ -34,7 +37,11 @@ type QRTab = 'my_qr' | 'scan' | 'request';
 export function QRHubScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const onClose = () => navigation.goBack();
-  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts();
+  const freeze = useProtectiveFreeze();
+  const incident = useBankIncident();
+  const { accounts, accountsLoading, accountError, loadAccounts } = useFeatureAccounts(
+    !incident.loading && !incident.active && !freeze.loading && !freeze.protective
+  );
   const route = useRoute<RouteProp<RootStackParamList, 'QRHub'>>();
 
   const [tab, setTab] = useState<QRTab>(() =>
@@ -70,6 +77,19 @@ export function QRHubScreen() {
   const { hideBalance } = useSettings();
 
   const selectedAccount = accounts[selectedAccountIndex] || accounts[0];
+
+  if (incident.active || freeze.protective) {
+    return (
+      <FeatureScreen title="Davao Bank QR & request">
+        <FrozenMoneyGate
+          freeze={freeze}
+          bankIncidentActive={incident.active}
+          onConfirm={() => navigation.navigate('BantaySecurity')}
+          onReadNotice={() => navigation.navigate('BantayChat')}
+        />
+      </FeatureScreen>
+    );
+  }
 
   const resetState = () => {
     setScanned(false);
@@ -183,6 +203,10 @@ export function QRHubScreen() {
       {!accountsLoading && !accountError && accounts.length > 0 && (
         <>
           <View style={styles.container}>
+            <GuidanceTip
+              storageKey="tip_qr_seen"
+              tipText="Show your QR code to receive money, or switch to Scan to pay another customer."
+            />
             {/* Navigation Tabs */}
             <View style={styles.tabBar}>
               <Pressable
