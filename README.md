@@ -166,18 +166,20 @@ flowchart LR
 ```bash
 git clone https://github.com/SnappyRon/davao-bank.git
 cd davao-bank
-npm install
+npm ci
 ```
 
 ### 2. Configure environment
 
-Copy the template and fill in your own Supabase project values. Never commit real keys.
+Copy the templates and fill in your own Supabase project values. Never commit real keys.
 
 ```bash
-cp .env.example .env                    # scripts and tests
-cp .env.example apps/mobile/.env        # mobile app (EXPO_PUBLIC_* values)
-cp .env.example apps/admin/.env.local   # staff console (NEXT_PUBLIC_* values)
+cp .env.example .env                          # scripts and tests (server-side)
+cp apps/mobile/.env.example apps/mobile/.env  # mobile app (EXPO_PUBLIC_* values only)
+cp apps/admin/.env.example apps/admin/.env.local  # staff console (NEXT_PUBLIC_* values only)
 ```
+
+The root `.env.example` documents every variable (including server-only secrets used by scripts). The per-app templates list only the variables each app reads.
 
 | Variable                                                             | Used by                                                            |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -188,7 +190,7 @@ cp .env.example apps/admin/.env.local   # staff console (NEXT_PUBLIC_* values)
 | `TEST_CUSTOMER_A_EMAIL`, `TEST_CUSTOMER_B_EMAIL`, `TEST_ADMIN_EMAIL` | Optional overrides for the dedicated test accounts                 |
 | `ADMIN_URL`, `ADMIN_STORAGE_STATE`                                   | Optional, Playwright staff console tests                           |
 
-Edge Function secrets (`GEMINI_API_KEY`, `FX_SYNC_SECRET`) are set on the Supabase project with `npx supabase secrets set`, not in any `.env` file. `.env.example` documents every variable.
+Edge Function secrets (`GEMINI_API_KEY`, `FX_SYNC_SECRET`) are set on the Supabase project with `npx supabase secrets set`, not in any `.env` file. `.env.example` documents every variable and marks server-only secrets.
 
 ### 3. Set up the database
 
@@ -261,7 +263,7 @@ davao-bank/
 | 8     | Bantay: risk engine, alerts, risky-payment checks, protective freeze, AI explanations, AI chat, bank-wide pause          | Complete    |
 | 8.5   | Live operations dashboard                                                                                                | Complete    |
 | 9     | More services: FX converter, service requests, branch appointments, digital cards, savings goals, installment calculator | Complete    |
-| 9.5   | Crypto wallet demo on Solana devnet (test network, no real value), behind `EXPO_PUBLIC_CRYPTO_DEMO`                    | In progress |
+| 9.5   | Crypto wallet demo on Solana devnet (test network, no real value), behind `EXPO_PUBLIC_CRYPTO_DEMO`                      | In progress |
 | 10    | Release: final test runs, device checks, capstone report                                                                 | Planned     |
 
 An investments feature was considered and left out of scope.
@@ -279,7 +281,7 @@ An investments feature was considered and left out of scope.
 | Audit trail            | Staff and system actions are written to an audit log                                                                                     |
 | Fraud response         | Risk scoring, risky-payment holds, automatic protective freeze, bank-wide pause                                                          |
 | AI boundaries          | AI runs server-side only, receives masked facts, cannot call tools or move money, and has daily and per-minute limits with a kill switch |
-| Secrets                | Keys live in git-ignored `.env` files and Supabase secrets (see `.env.example`); none are in the repository                               |
+| Secrets                | Keys live in git-ignored `.env` files and Supabase secrets (see `.env.example`); none are in the repository                              |
 
 See [docs/SECURITY_OVERVIEW.md](docs/SECURITY_OVERVIEW.md) for details.
 
