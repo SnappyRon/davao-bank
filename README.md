@@ -49,8 +49,12 @@ Davao Bank is an academic capstone project. It runs on play money (₱) and does
 
 ## Screenshots
 
-Screenshots of the current release (mobile app and staff console) will be added here.
-Earlier screenshots are in the [capstone documentation](docs/system-documentation/).
+Screenshots are being collected in [`docs/screenshots/`](docs/screenshots/). Planned shots (to be added by the owner):
+
+- Mobile: sign-in, Home, transfer review/result, Bantay security center, Bantay chat, digital card
+- Staff console: dashboard, security cases, incident mode, service requests
+
+Earlier development screenshots are in the [capstone documentation](docs/system-documentation/).
 
 ---
 
@@ -257,7 +261,7 @@ davao-bank/
 | 8     | Bantay: risk engine, alerts, risky-payment checks, protective freeze, AI explanations, AI chat, bank-wide pause          | Complete    |
 | 8.5   | Live operations dashboard                                                                                                | Complete    |
 | 9     | More services: FX converter, service requests, branch appointments, digital cards, savings goals, installment calculator | Complete    |
-| 9.5   | Crypto wallet demo on Solana devnet (test network, no real value)                                                        | In progress |
+| 9.5   | Crypto wallet demo on Solana devnet (test network, no real value), behind `EXPO_PUBLIC_CRYPTO_DEMO`                    | In progress |
 | 10    | Release: final test runs, device checks, capstone report                                                                 | Planned     |
 
 An investments feature was considered and left out of scope.
@@ -275,7 +279,7 @@ An investments feature was considered and left out of scope.
 | Audit trail            | Staff and system actions are written to an audit log                                                                                     |
 | Fraud response         | Risk scoring, risky-payment holds, automatic protective freeze, bank-wide pause                                                          |
 | AI boundaries          | AI runs server-side only, receives masked facts, cannot call tools or move money, and has daily and per-minute limits with a kill switch |
-| Secrets                | Keys live in `.env` files (git-ignored) and Supabase secrets; none are in the repository                                                 |
+| Secrets                | Keys live in git-ignored `.env` files and Supabase secrets (see `.env.example`); none are in the repository                               |
 
 See [docs/SECURITY_OVERVIEW.md](docs/SECURITY_OVERVIEW.md) for details.
 
@@ -313,4 +317,4 @@ The full list is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 Built by **Ron Albert Ancheta** ([@SnappyRon](https://github.com/SnappyRon)) as an academic capstone project.
 
-Released under the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions.
+Copyright (c) 2026 Ron Albert Ancheta. All rights reserved. This repository is published for academic assessment and portfolio review only; see [LICENSE](LICENSE). See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.

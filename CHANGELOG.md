@@ -1,6 +1,6 @@
 # Changelog
 
-Development happens in phases. Each phase was reviewed (security, UI/UX, code quality) before merging. Detailed reports are in the `PHASE*_REPORT.md` files at the repository root.
+Development happens in phases. Each phase was reviewed (security, UI/UX, code quality) before merging. Detailed reports are in `docs/process/reports/`.
 
 ## Unreleased
 
