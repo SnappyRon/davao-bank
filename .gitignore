@@ -50,3 +50,9 @@ playwright-report/
 # Test coverage and local output
 coverage/
 output/
+
+# Logs (general)
+*.log
+
+# Local scratch notes
+*.local.md
