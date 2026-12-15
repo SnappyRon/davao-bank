@@ -24,6 +24,14 @@ const event = (id: string, overrides: Partial<SecurityEvent> = {}): SecurityEven
 describe('security timeline actionability', () => {
   const now = new Date('2026-11-26T12:30:00Z').getTime();
 
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date(now) });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('uses the short kind template for row summaries, never the stored AI text', () => {
     expect(eventSummary(event('evt'))).toContain('A new device signed in');
     expect(eventSummary(event('evt'))).not.toContain('unrecognized Android device');
