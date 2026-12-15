@@ -3,7 +3,7 @@
 - **Taken over by be-opencode-3 from tool-copy-check (tool-ci).**
 - **Branch:** `phase-8-bantay-tests` · **Worktree:** `/Users/ronalbert/Personal Projects/davao-bank-tests`
 - **Base:** `1eb4d13` (the 8A/8D branch point named in the hand-off brief).
-- **Brief:** `Phase-8-Bantay-AI-Prompt.md` §Stage 8H (frozen 8D contract in the same file).
+- **Brief:** `docs/process/prompts/Phase-8-Bantay-AI-Prompt.md` §Stage 8H (frozen 8D contract in the same file).
 
 ## State found on takeover
 
@@ -15,7 +15,7 @@ reverted or redone. As with the other worktrees, `node_modules`,
 to the main checkout; they were not staged or committed. Untracked files listed
 in the hand-off (`ONBOARDING.md`, `scripts/agent-usage.py`,
 `.codex/agents/frontend-developer-2.toml`, `.browserslistrc`) were left alone.
-`docs/agents/STATUS.md` and `PHASE7_REPORT.md` were not edited.
+`docs/agents/STATUS.md` and `docs/process/reports/PHASE7_REPORT.md` were not edited.
 
 ## What was finished
 

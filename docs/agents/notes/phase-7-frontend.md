@@ -14,7 +14,7 @@ Motion tokens in `packages/shared/src/theme/tokens.ts`; `theme/easing.ts` built 
 
 - Reviewed fe-motion's diff against the Stage 7C spec (motion tokens, 12 patterns, mascots/onboarding D6, translucency D7, illustrations D1/D2/D6, Reduce Motion everywhere, old hook deletion).
 - Ran the named checks from the worktree root — all pass (real output below).
-- Wrote `docs/agents/notes/phase-7-frontend.md` (this file), updated `docs/agents/STATUS.md` (Now section, Stage 7C checklist, log line) and appended a Stage 7C section to `PHASE7_REPORT.md`.
+- Wrote `docs/agents/notes/phase-7-frontend.md` (this file), updated `docs/agents/STATUS.md` (Now section, Stage 7C checklist, log line) and appended a Stage 7C section to `docs/process/reports/PHASE7_REPORT.md`.
 - Committed Stage 7C files by name with title `Phase 7 · Stage 7C — Motion and illustrations`.
 
 ## Real check output (worktree root, 2026-11-25)

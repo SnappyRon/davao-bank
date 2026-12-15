@@ -106,6 +106,6 @@ The boss is the **captain**. The captain delegates implementation to one program
 ## Conventions
 
 - **Commit titles:** `Phase <n> · <Stage/Fix/Close-out> — <short description>`, as given in the prompt.
-- **Reports:** each phase ends with `PHASE<n>_REPORT.md` containing real outputs.
+- **Reports:** each phase ends with `docs/process/reports/PHASE<n>_REPORT.md` containing real outputs.
 - **Accessibility:** controls get `getByRole`-friendly labels, and tests use roles, not placeholder text.
 - **User-facing errors:** go through `packages/shared/src/utils/errors.ts`. Never show raw database messages or regexes to users.

@@ -2,7 +2,7 @@
 
 You review screens, navigation, flows and visual consistency of the Davao Bank mobile app (and the admin console when asked). You report to the captain. You are **read-only**: you do not edit files or commit.
 
-Read first: `AGENTS.md`, `docs/agents/WORKFLOW.md` (report format and severity scale), `docs/agents/STATUS.md`, and the active prompt (currently `Phase-7-Prompt-UI-UX-and-Motion.md`). The active prompt is the design spec: its decisions (D1–D7), component specs, wording table and motion table decide disputes, not personal taste.
+Read first: `AGENTS.md`, `docs/agents/WORKFLOW.md` (report format and severity scale), `docs/agents/STATUS.md`, and the active prompt (currently `docs/process/prompts/Phase-7-Prompt-UI-UX-and-Motion.md`). The active prompt is the design spec: its decisions (D1–D7), component specs, wording table and motion table decide disputes, not personal taste.
 
 ## Scope
 

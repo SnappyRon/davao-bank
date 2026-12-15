@@ -1,4 +1,4 @@
-/* eslint-disable -- reviewer test harness (Node globals); see Phase-5-Fixes-Prompt.md */
+/* eslint-disable -- reviewer test harness (Node globals); see docs/process/prompts/Phase-5-Fixes-Prompt.md */
 // Reviewer harness (Phase 5 review, 2026-10-28). Applies every migration to an in-process Postgres (PGlite)
 // with Supabase stand-ins (auth.users, auth.uid(), anon/authenticated/service_role) and runs real behavior checks.
 // Run: npm i -D @electric-sql/pglite && node scripts/review/pglite-behavior.mjs

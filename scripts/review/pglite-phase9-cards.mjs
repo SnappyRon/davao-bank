@@ -1,4 +1,4 @@
-/* eslint-disable -- reviewer harness suite (Node globals); see Phase-5-Fixes-Prompt.md */
+/* eslint-disable -- reviewer harness suite (Node globals); see docs/process/prompts/Phase-5-Fixes-Prompt.md */
 // Phase 9 · Stage 9H — Cards backend. Local PGlite only: no hosted DB and no .env access.
 // Asserts the six security invariants S1-S6 from the accepted cards design.
 

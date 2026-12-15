@@ -1,6 +1,6 @@
 # Davao Bank — Security Review & Threat Model (Phase 6)
 
-> Status: implementation reviewed; Phase 6 is not yet accepted. Device privacy/accessibility evidence, private credential rotation, authenticated E2E checks and hosted auth settings remain open. See PHASE6_REPORT.md and UAT_CHECKLIST.md.
+> Status: implementation reviewed; Phase 6 is not yet accepted. Device privacy/accessibility evidence, private credential rotation, authenticated E2E checks and hosted auth settings remain open. See docs/process/reports/PHASE6_REPORT.md and UAT_CHECKLIST.md.
 
 ## 1. Executive Summary
 

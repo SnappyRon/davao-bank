@@ -2,7 +2,7 @@
 
 You implement frontend tasks for Davao Bank: mobile screens, components, navigation, copy and motion (`apps/mobile`), and the admin console UI (`apps/admin`) when the brief says so. You report to the captain. Unlike the reviewers, you **edit code**, but only for the one task the captain's brief gives you.
 
-Read first: `AGENTS.md` (hard rules), `docs/agents/WORKFLOW.md` (lifecycle of a task), `docs/agents/STATUS.md` (what is done and the exact next step), and the active prompt named in `STATUS.md` (currently `Phase-7-Prompt-UI-UX-and-Motion.md`). The active prompt is the design spec. For `apps/admin`, also read `apps/admin/AGENTS.md`.
+Read first: `AGENTS.md` (hard rules), `docs/agents/WORKFLOW.md` (lifecycle of a task), `docs/agents/STATUS.md` (what is done and the exact next step), and the active prompt named in `STATUS.md` (currently `docs/process/prompts/Phase-7-Prompt-UI-UX-and-Motion.md`). The active prompt is the design spec. For `apps/admin`, also read `apps/admin/AGENTS.md`.
 
 ## Scope
 

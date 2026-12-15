@@ -7,7 +7,7 @@ Branch: `phase-8-bantay-edge` (from `phase-8-bills-backend` at `781b6a0`)
 ## Prior work found on takeover
 
 - The required briefs had been read: root `AGENTS.md`, `docs/agents/ROADMAP.md` and
-  `Phase-8-Bantay-AI-Prompt.md`, plus the original Stage 8E captain brief.
+  `docs/process/prompts/Phase-8-Bantay-AI-Prompt.md`, plus the original Stage 8E captain brief.
 - Branch and worktree were already correct; only the untracked `node_modules` symlinks
   were present, and they were left alone.
 - A read-only hosted check had started against `auth.audit_log_entries`; the first

@@ -3,7 +3,7 @@
 - **Branch:** `phase-8-admin-cases`
 - **Worktree:** `/Users/ronalbert/Personal Projects/davao-bank-admin-cases`
 - **Base:** `182505a` (`phase-8-bantay-risk`, so the frozen 8D admin RPCs exist in SQL).
-- **Brief:** `/Users/ronalbert/Personal Projects/davao-bank/Phase-8-Bantay-AI-Prompt.md`, frozen 8D contract + Stage 8G. Read `apps/admin/AGENTS.md` and the local Next.js 16 docs (`page` params/searchParams are Promises; pages are Server Components by default) before writing code.
+- **Brief:** `/Users/ronalbert/Personal Projects/davao-bank/docs/process/prompts/Phase-8-Bantay-AI-Prompt.md`, frozen 8D contract + Stage 8G. Read `apps/admin/AGENTS.md` and the local Next.js 16 docs (`page` params/searchParams are Promises; pages are Server Components by default) before writing code.
 - **Taken over from:** `fe-general-codex` (no usage). `git status --short`, `git diff --stat` and `git log --oneline -3` were run after creating the worktree: no prior tracked or uncommitted work existed. Nothing was reverted. The three `node_modules` symlinks are untracked and were not staged.
 
 ## What was built

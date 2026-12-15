@@ -3,7 +3,7 @@
 - **Branch:** `phase-8-integration`
 - **Worktree:** `/Users/ronalbert/Personal Projects/davao-bank-p8-integration`
 - **Base:** `phase-8-bantay-risk` at `0d65291` (`1eb4d13` Stage 8A + `182505a` Stage 8D + `0d65291` 8D review fix)
-- **Ratified contract reference:** `Phase-8-Bantay-AI-Prompt.md` (`802c8f5`: `risky_payment_warning` kind and `prepare_risk_challenge`)
+- **Ratified contract reference:** `docs/process/prompts/Phase-8-Bantay-AI-Prompt.md` (`802c8f5`: `risky_payment_warning` kind and `prepare_risk_challenge`)
 
 ## Merge summary
 

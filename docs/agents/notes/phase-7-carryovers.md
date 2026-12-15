@@ -23,7 +23,7 @@ Taken over by fe-cline-2 from fe-device-fixes.
 - Fixed typecheck breakage in `transfer_screen.test.tsx`: both `executeTransfer` mock fixtures now include the required `MoneyOperationResult` fields (`type`, `reference`, `idempotency_key`, `created_at`).
 - Ran `npx prettier --write` on exactly the 6 task files prettier flagged (`scheduled_payments_screen.test.tsx`, `transfer_screen.test.tsx`, `LockScreen.tsx`, `ScheduledPaymentsScreen.tsx`, `TransferScreen.tsx`, `lock_screen.test.tsx`); re-checked clean.
 - Ran the full check suite from the worktree root — all pass (see "Real check output" below).
-- Updated `docs/agents/STATUS.md` (Now block, 7B.10 checklist ticked, open-items list, log line) and `PHASE7_REPORT.md` (new Stage 7B.10 section with per-item changes, handler comparison, checks, verification limits).
+- Updated `docs/agents/STATUS.md` (Now block, 7B.10 checklist ticked, open-items list, log line) and `docs/process/reports/PHASE7_REPORT.md` (new Stage 7B.10 section with per-item changes, handler comparison, checks, verification limits).
 - Committed: `Phase 7 · Stage 7B.10 — Carry-overs from device checks` on `phase-7-carryovers`.
 
 ## What was skipped (already done in earlier stages — verified present, not re-done)
