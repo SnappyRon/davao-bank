@@ -45,7 +45,7 @@ Date: 2026-11-04
    - Permitted trusted backend roles (`service_role`, `postgres`, `supabase_admin`) or callers passing `public.is_admin()`.
 
 7. **Profile Repair & Self-Heal (§0.7):**
-   - Idempotently backfilled missing profiles and savings accounts for historical `auth.users` (including `roncheta@gmail.com`).
+   - Idempotently backfilled missing profiles and savings accounts for historical `auth.users` (including an early test account).
    - Added `public.ensure_my_profile()` (`SECURITY DEFINER`) called automatically by the mobile app on login.
    - Added "Needs attention" filter to Admin Users console.
 

@@ -122,7 +122,7 @@ These scripts have never run against a real database before, and the failures ar
 
 ### 0.7 Repair logins that have no profile
 
-- **Problem:** `roncheta@gmail.com` signed up on 2026-10-23, before the tables existed. That login has no profile and no account, and the app shows it as "Customer, ₱0.00".
+- **Problem:** an early test account signed up on 2026-10-23, before the tables existed. That login has no profile and no account, and the app shows it as "Customer, ₱0.00".
 - **One-off backfill (new migration, idempotent):** for every `auth.users` row without a profile, create the profile (full name from `raw_user_meta_data` or the email prefix) and one default savings account. Use the same account-number generation as `handle_new_user`.
 - **Self-heal:** add `public.ensure_my_profile()` (`SECURITY DEFINER`, granted to `authenticated`). It creates the profile and account for `auth.uid()` only if they are missing, and returns them. The mobile app calls it after login if no profile is found.
 - **Admin console:** Users gains a "Needs attention" filter that lists logins without a profile.
