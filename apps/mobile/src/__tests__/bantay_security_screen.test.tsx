@@ -652,7 +652,9 @@ describe('BantaySecurityScreen', () => {
       expect(screen.getByText('Explained by Bantay AI')).toBeTruthy();
       // collapse first, then expand second (fresh query avoids stale node)
       await fireEvent.press(
-        screen.getByRole('button', { name: /New device sign-in, 1 event, Action needed, Collapse/ })
+        screen.getByRole('button', {
+          name: /New device sign-in, 1 event, Action needed, Collapse/,
+        })
       );
       const collapsedRows = screen.getAllByRole('button', {
         name: /New device sign-in, 1 event, Action needed, Expand/,
