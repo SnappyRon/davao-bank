@@ -80,9 +80,16 @@ const setTimeline = (events: unknown[]) => {
 };
 
 describe('SecurityActivityScreen', () => {
+  const NOW = new Date('2026-11-26T20:00:00Z');
+
   beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
     jest.clearAllMocks();
     setTimeline([]);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('shows the skeleton while loading and the disclaimer exactly once', async () => {

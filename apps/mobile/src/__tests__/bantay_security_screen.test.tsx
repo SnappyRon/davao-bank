@@ -72,7 +72,10 @@ const DEFAULT_SETTINGS = {
 };
 
 describe('BantaySecurityScreen', () => {
+  const NOW = new Date('2026-11-26T20:00:00Z');
+
   beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
     jest.clearAllMocks();
     mockHideBalance = false;
     mockInvoke.mockResolvedValue({ data: {}, error: null });
@@ -88,6 +91,10 @@ describe('BantaySecurityScreen', () => {
       }
       return Promise.resolve({ data: DEFAULT_SETTINGS, error: null });
     });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('shows loading skeleton while security settings are loading', async () => {
@@ -643,7 +650,14 @@ describe('BantaySecurityScreen', () => {
       });
       await fireEvent.press(rows[0]);
       expect(screen.getByText('Explained by Bantay AI')).toBeTruthy();
-      await fireEvent.press(rows[1]);
+      // collapse first, then expand second (fresh query avoids stale node)
+      await fireEvent.press(
+        screen.getByRole('button', { name: /New device sign-in, 1 event, Action needed, Collapse/ })
+      );
+      const collapsedRows = screen.getAllByRole('button', {
+        name: /New device sign-in, 1 event, Action needed, Expand/,
+      });
+      await fireEvent.press(collapsedRows[0]);
       expect(screen.getAllByText('Explained by Bantay AI')).toHaveLength(1);
       expect(mockInvoke).toHaveBeenCalledTimes(2);
     });
